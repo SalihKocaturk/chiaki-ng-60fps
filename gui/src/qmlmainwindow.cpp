@@ -6625,6 +6625,7 @@ void QmlMainWindow::fgReset()
     fg_drain = false;
     fg_next_slot_us = 0;
     fg_behind = 0;
+    fg_push_unshown = 0;
     fg_hold_until_us = 0;
     fg_hold_in_us = 0;
     if (frame_interp)
@@ -6669,9 +6670,31 @@ void QmlMainWindow::fgPushFrame(const struct pl_frame &frame, qint64 now_us, qin
 
     const qint64 interval_us = static_cast<qint64>(fg_interval_ms * 1000.0);
     qint64 due = now_us + fg_buffer_us;
-    if (fg_last_due_us > 0)
+    bool vs_pacing = false;
+#ifdef Q_OS_MACOS
+    int64_t vb = 0, per = 0;
+    vs_pacing = present_vsync_enabled && macVsyncGet(&vb, &per);
+#endif
+    // Safety net: frames keep arriving but none reaches the screen (each is
+    // dropped by the queue limit before it is due). Restart the timeline.
+    if (++fg_push_unshown > 4) {
+        qCInfo(chiakiGui).noquote() << QStringLiteral("[framegen] resync: %1 frames arrived without one shown").arg(fg_push_unshown - 1);
+        for (auto &q : fg_queue) {
+            pl_unmap_avframe(placeboGpu(), &q.frame);
+            fg_stat_skipped++;
+        }
+        fg_queue.clear();
+        fg_next_slot_us = 0;
+        fg_last_due_us = 0;
+        fg_hold_until_us = 0;
+        fg_drain = false;
+        fg_behind = 0;
+        fg_push_unshown = 1;
+    }
+    // (With VSync pacing the slot timeline below handles backlog itself.)
+    if (fg_last_due_us > 0 && !vs_pacing)
         due = qMax(due, fg_last_due_us + interval_us * 3 / 4);
-    if (due > now_us + fg_buffer_us + interval_us) {
+    if (!vs_pacing && due > now_us + fg_buffer_us + interval_us) {
         // Fell too far behind (burst after a long stall): drop what is queued
         // and restart the timeline instead of piling up latency.
         for (auto &q : fg_queue) {
@@ -6693,8 +6716,7 @@ void QmlMainWindow::fgPushFrame(const struct pl_frame &frame, qint64 now_us, qin
     qint64 slot_us = 0;
     bool gap = false;
 #ifdef Q_OS_MACOS
-    int64_t vb = 0, per = 0;
-    if (present_vsync_enabled && macVsyncGet(&vb, &per)) {
+    if (vs_pacing) {
         auto snap_up = [&](qint64 t) { // first vblank at or after t
             const qint64 d = t - vb;
             const qint64 k = d >= 0 ? (d + per - 1) / per : -((-d) / per);
@@ -6714,7 +6736,7 @@ void QmlMainWindow::fgPushFrame(const struct pl_frame &frame, qint64 now_us, qin
         qint64 v = ideal;
         if (fg_next_slot_us > 0 && fg_next_slot_us > now_us - 100000) {
             const qint64 next = snap_near(fg_next_slot_us);
-            if (next - ideal > 3 * step) {
+            if (next - ideal > 2 * step) {
                 // A burst after a stream stall pushed the slot timeline ahead
                 // of real time. Left alone it never comes back: every frame
                 // takes the next slot, the queue limit drops frames before they
@@ -6814,6 +6836,7 @@ bool QmlMainWindow::fgProcessDue(qint64 now_us)
             break;
         FgQueued next = fg_queue.front();
         fg_queue.pop_front();
+        fg_push_unshown = 0;
         if (now_us - next.due_us > half_us)
             fg_stat_late++;
         const struct pl_frame *a = fg_shown.num_planes > 0 ? &fg_shown : nullptr;

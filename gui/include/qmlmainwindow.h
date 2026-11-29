@@ -339,6 +339,7 @@ private:
     qint64 fg_lead_us = 12000;        // submit a mid frame this long before its vblank
     qint64 fg_lead_clean_since_us = 0;
     int fg_behind = 0;
+    int fg_push_unshown = 0; // frames pushed since the queue last gave one to the screen
     bool meas_gap_expected = false;   // the next new image follows a late stream frame
     quint64 fg_stat_lead_raises = 0;
     quint64 fg_stat_drained = 0;
