@@ -6714,7 +6714,22 @@ void QmlMainWindow::fgPushFrame(const struct pl_frame &frame, qint64 now_us, qin
         qint64 v = ideal;
         if (fg_next_slot_us > 0 && fg_next_slot_us > now_us - 100000) {
             const qint64 next = snap_near(fg_next_slot_us);
-            if (ideal <= next) {
+            if (next - ideal > 3 * step) {
+                // A burst after a stream stall pushed the slot timeline ahead
+                // of real time. Left alone it never comes back: every frame
+                // takes the next slot, the queue limit drops frames before they
+                // are due and the picture freezes. Drop what is queued and
+                // restart the timeline now.
+                qCInfo(chiakiGui).noquote() << QStringLiteral("[framegen] resync: slots were %1 ms ahead, dropped %2 queued")
+                    .arg((next - ideal) / 1000.0, 0, 'f', 1).arg(fg_queue.size());
+                for (auto &q : fg_queue) {
+                    pl_unmap_avframe(placeboGpu(), &q.frame);
+                    fg_stat_skipped++;
+                }
+                fg_queue.clear();
+                fg_drain = false;
+                fg_behind = 0;
+            } else if (ideal <= next) {
                 v = next;
                 // Later than needed: a stream hiccup or burst left extra latency.
                 fg_behind = next - ideal >= step ? fg_behind + 1 : 0;
