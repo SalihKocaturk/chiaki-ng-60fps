@@ -2722,6 +2722,17 @@ QmlMainWindow::~QmlMainWindow()
     pl_mpv_user_shader_destroy(&fsrcnnx_hook_8);
     pl_mpv_user_shader_destroy(&fsrcnnx_hook_16);
     if (render_backend == RenderBackend::Vulkan) {
+#ifdef Q_OS_MACOS
+        // Core Animation reports each presented drawable back to MoltenVK
+        // asynchronously (CAMetalDrawable didPresentAtTime). One arriving after
+        // the device is gone locks a destroyed mutex and aborts the app on quit.
+        // Let the GPU finish and give those callbacks a few refreshes to land.
+        if (placebo_vulkan) {
+            macVsyncStop();
+            pl_gpu_finish(placebo_vulkan->gpu);
+            QThread::msleep(100);
+        }
+#endif
         pl_vulkan_destroy(&placebo_vulkan);
         pl_vk_inst_destroy(&placebo_vk_inst);
     } else {
