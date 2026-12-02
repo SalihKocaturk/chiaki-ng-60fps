@@ -6594,7 +6594,8 @@ void QmlMainWindow::matchDisplayRate()
 {
     const QRect g = geometry();
     double hz = 0.0;
-    const QString m = macDisplayRateMatch(g.x() + g.width() / 2.0, g.y() + g.height() / 2.0, 60.0, &hz);
+    const double want_hz = settings ? settings->GetFrameGenDisplayHz() : 0;
+    const QString m = macDisplayRateMatch(g.x() + g.width() / 2.0, g.y() + g.height() / 2.0, 60.0, want_hz, &hz);
     if (!m.isEmpty())
         qCInfo(chiakiGui).noquote() << m;
     fg_vsync_period_us = 0;

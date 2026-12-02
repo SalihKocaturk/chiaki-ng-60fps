@@ -1028,6 +1028,19 @@ void QmlSettings::setFrameGenQuality(int quality)
     emit frameGenQualityChanged();
 }
 
+int QmlSettings::frameGenDisplayHz() const
+{
+    return settings->GetFrameGenDisplayHz();
+}
+
+void QmlSettings::setFrameGenDisplayHz(int hz)
+{
+    if (hz == settings->GetFrameGenDisplayHz())
+        return;
+    settings->SetFrameGenDisplayHz(hz);
+    emit frameGenDisplayHzChanged();
+}
+
 void QmlSettings::setPlaceboFrameMixer(int mixer)
 {
     settings->SetPlaceboFrameMixer(static_cast<PlaceboFrameMixer>(mixer));
@@ -2012,6 +2025,7 @@ void QmlSettings::refreshAllPlaceboKeys()
     emit frameGenEnabledChanged();
     emit frameGenBufferMsChanged();
     emit frameGenQualityChanged();
+    emit frameGenDisplayHzChanged();
     emit placeboUpscalerChanged();
     emit placeboPlaneUpscalerChanged();
     emit placeboDownscalerChanged();

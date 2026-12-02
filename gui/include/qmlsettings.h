@@ -103,6 +103,7 @@ class QmlSettings : public QObject
 	Q_PROPERTY(bool frameGenEnabled READ frameGenEnabled WRITE setFrameGenEnabled NOTIFY frameGenEnabledChanged)
 	Q_PROPERTY(int frameGenBufferMs READ frameGenBufferMs WRITE setFrameGenBufferMs NOTIFY frameGenBufferMsChanged)
 	Q_PROPERTY(int frameGenQuality READ frameGenQuality WRITE setFrameGenQuality NOTIFY frameGenQualityChanged)
+	Q_PROPERTY(int frameGenDisplayHz READ frameGenDisplayHz WRITE setFrameGenDisplayHz NOTIFY frameGenDisplayHzChanged)
 	Q_PROPERTY(bool placeboDeinterlaceEnabled READ placeboDeinterlaceEnabled WRITE setPlaceboDeinterlaceEnabled NOTIFY placeboDeinterlaceEnabledChanged)
 	Q_PROPERTY(int placeboDeinterlacePreset READ placeboDeinterlacePreset WRITE setPlaceboDeinterlacePreset NOTIFY placeboDeinterlacePresetChanged)
 	Q_PROPERTY(int placeboDeinterlaceAlgorithm READ placeboDeinterlaceAlgorithm WRITE setPlaceboDeinterlaceAlgorithm NOTIFY placeboDeinterlaceAlgorithmChanged)
@@ -356,6 +357,8 @@ public:
     void setFrameGenBufferMs(int ms);
     int frameGenQuality() const;
     void setFrameGenQuality(int quality);
+    int frameGenDisplayHz() const;
+    void setFrameGenDisplayHz(int hz);
     void setPlaceboFrameMixer(int mixer);
 
     bool placeboDeinterlaceEnabled() const;
@@ -716,6 +719,7 @@ signals:
     void frameGenEnabledChanged();
     void frameGenBufferMsChanged();
     void frameGenQualityChanged();
+    void frameGenDisplayHzChanged();
     void placeboDeinterlaceEnabledChanged();
     void placeboDeinterlacePresetChanged();
     void placeboDeinterlaceAlgorithmChanged();
