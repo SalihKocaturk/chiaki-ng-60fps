@@ -14,7 +14,7 @@ static bool isMultiple(double hz, double fps)
     return k >= 1.0 && std::fabs(hz - k * fps) <= hz * 0.005;
 }
 
-QString macDisplayRateMatch(double x, double y, double fps, double *out_hz)
+QString macDisplayRateMatch(double x, double y, double fps, double want_hz, double *out_hz)
 {
     *out_hz = 0.0;
     if (qEnvironmentVariableIsSet("CHIAKI_NO_REFRESH_SWITCH"))
@@ -38,8 +38,10 @@ QString macDisplayRateMatch(double x, double y, double fps, double *out_hz)
     // Target: 2x fps (120 Hz for 60 fps) when the display has it, else fps.
     // With vblank pacing each image takes every second refresh; the finer
     // grid cuts latency and a missed refresh delays an image by half as much.
-    // CHIAKI_FG_HZ=60 forces fps itself.
-    const double want = qEnvironmentVariableIntValue("CHIAKI_FG_HZ") > 0 ? qEnvironmentVariableIntValue("CHIAKI_FG_HZ") : fps * 2;
+    // The user setting (want_hz, e.g. 60 for the lowest latency) or
+    // CHIAKI_FG_HZ picks another rate.
+    const int env_hz = qEnvironmentVariableIntValue("CHIAKI_FG_HZ");
+    const double want = env_hz > 0 ? env_hz : want_hz > 0.0 ? want_hz : fps * 2;
 
     // Same size, refresh a multiple of fps, closest to the target. 144 Hz is no
     // multiple of 60: images would be held an uneven 2-3 refreshes.

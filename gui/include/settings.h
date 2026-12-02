@@ -531,6 +531,10 @@ class Settings : public QObject
 		// Optical flow quality: 0 = high (slow), 1 = balanced (medium), 2 = fast.
 		int GetFrameGenQuality() const { return qBound(0, settings.value("settings/framegen_quality", 0).toInt(), 2); }
 		void SetFrameGenQuality(int quality) { settings.setValue("settings/framegen_quality", qBound(0, quality, 2)); }
+		// macOS display refresh while streaming with frame generation: 0 = automatic
+		// (120 Hz when the display has it, else 60 Hz), 60 or 120.
+		int GetFrameGenDisplayHz() const { const int hz = settings.value("settings/framegen_display_hz", 0).toInt(); return hz == 60 || hz == 120 ? hz : 0; }
+		void SetFrameGenDisplayHz(int hz) { settings.setValue("settings/framegen_display_hz", hz == 60 || hz == 120 ? hz : 0); }
 		void SetPlaceboFrameMixer(PlaceboFrameMixer frame_mixer);
 
 		bool GetPlaceboDeinterlaceEnabled() const;
