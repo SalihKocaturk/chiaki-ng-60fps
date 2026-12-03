@@ -21,10 +21,36 @@ Rectangle {
     readonly property color accent: "#6ea8ff"
     readonly property color hairline: Qt.rgba(238 / 255, 240 / 255, 245 / 255, 0.08)
 
-    readonly property var sections: [qsTr("General"), qsTr("Video"), qsTr("Stream"), qsTr("Audio and Wi-Fi"),
-        qsTr("Consoles"), qsTr("Keys"), qsTr("Controllers"), qsTr("Remote"), qsTr("Profiles and backup")]
+    // tab: settings tab index; part: a named place inside that tab (see SettingsDialog.revealSection)
+    readonly property var sections: [
+        { name: qsTr("General"), tab: 0, part: "" },
+        { name: qsTr("Video"), tab: 1, part: "" },
+        { name: qsTr("Frame generation"), tab: 1, part: "framegen" },
+        { name: qsTr("Stream"), tab: 2, part: "" },
+        { name: qsTr("Audio and Wi-Fi"), tab: 3, part: "" },
+        { name: qsTr("Consoles"), tab: 4, part: "" },
+        { name: qsTr("Keys"), tab: 5, part: "" },
+        { name: qsTr("Controllers"), tab: 6, part: "" },
+        { name: qsTr("Remote"), tab: 7, part: "" },
+        { name: qsTr("Profiles and backup"), tab: 8, part: "" }
+    ]
+    property string lastPart: ""
+    // Leaving the Video tab (L1/R1 or a click) clears the frame generation mark
+    Connections {
+        target: sidebar.inSettings ? sidebar.page : null
+        ignoreUnknownSignals: true
+        function onCurrentTabChanged() {
+            if (sidebar.page && sidebar.page.currentTab !== 1)
+                sidebar.lastPart = "";
+        }
+    }
 
-    function openSettings(section) {
+    function openSettings(section, part) {
+        lastPart = part || "";
+        if (part) {
+            root.showSettingsDialog(part);
+            return;
+        }
         if (!inSettings) {
             if (stackView.depth > 1)
                 stackView.pop(stackView.get(0), StackView.Immediate);
@@ -48,6 +74,7 @@ Rectangle {
         property string iconName: ""
         property bool current: false
         property bool sub: false
+        property bool deep: false
         focusPolicy: Qt.NoFocus
         implicitHeight: sub ? 32 : 36
         Layout.fillWidth: true
@@ -71,7 +98,7 @@ Rectangle {
             }
         }
         contentItem: Row {
-            leftPadding: nav.sub ? 36 : 10
+            leftPadding: nav.deep ? 52 : (nav.sub ? 36 : 10)
             spacing: 10
             Image {
                 visible: nav.iconName !== ""
@@ -169,12 +196,13 @@ Rectangle {
                 Repeater {
                     model: sidebar.inSettings ? sidebar.sections : []
                     NavRow {
-                        required property int index
-                        required property string modelData
+                        required property var modelData
                         sub: true
-                        text: modelData
-                        current: sidebar.page && sidebar.page.currentTab === index
-                        onClicked: sidebar.openSettings(index)
+                        deep: modelData.part !== ""
+                        text: modelData.name
+                        current: sidebar.page !== null && sidebar.page.currentTab === modelData.tab
+                                 && (modelData.part === "" ? sidebar.lastPart === "" : sidebar.lastPart === modelData.part)
+                        onClicked: sidebar.openSettings(modelData.tab, modelData.part)
                     }
                 }
                 NavRow {

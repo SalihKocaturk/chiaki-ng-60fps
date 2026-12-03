@@ -187,8 +187,15 @@ Item {
         stack.push(registDialogComponent, {host: host, ps5: ps5});
     }
 
-    function showSettingsDialog() {
-        stack.push(settingsDialogComponent);
+    function showSettingsDialog(section) {
+        if (!(stack.currentItem && stack.currentItem.isSettings)) {
+            if (stack.depth > 1)
+                stack.pop(stack.get(0), StackView.Immediate);
+            stack.push(settingsDialogComponent);
+        }
+        shellSidebar.lastPart = section === "framegen" ? section : "";
+        if (section && stack.currentItem && stack.currentItem.isSettings)
+            stack.currentItem.revealSection(section);
     }
 
     function showDisplaySettingsDialog() {

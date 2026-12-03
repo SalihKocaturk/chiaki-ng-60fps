@@ -175,7 +175,8 @@ Pane {
         Layout.preferredWidth: 1
         implicitHeight: 92
         focusPolicy: Qt.NoFocus
-        onClicked: root.showSettingsDialog()
+        property string section: "framegen"
+        onClicked: root.showSettingsDialog(section)
         scale: pressed ? 0.98 : 1.0
         Behavior on scale { NumberAnimation { duration: tile.pressed ? 90 : 160; easing.type: Easing.OutCubic } }
         background: Rectangle {
@@ -635,6 +636,7 @@ Pane {
                 }
                 SetupTile {
                     label: qsTr("Resolution")
+                    section: "resolution"
                     value: parent.resNames[Chiaki.settings.resolutionLocalPS5 - 1] || "1080p"
                     detail: qsTr("at home") + "  ·  " + (parent.resNames[Chiaki.settings.resolutionRemotePS5 - 1] || "720p") + " " + qsTr("remote")
                 }
