@@ -163,6 +163,56 @@ Pane {
         }
     }
 
+
+    component SetupTile: AbstractButton {
+        id: tile
+        property string label
+        property string value
+        property string detail
+        property bool accentValue: false
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        implicitHeight: 92
+        focusPolicy: Qt.NoFocus
+        onClicked: root.showSettingsDialog()
+        scale: pressed ? 0.98 : 1.0
+        Behavior on scale { NumberAnimation { duration: tile.pressed ? 90 : 160; easing.type: Easing.OutCubic } }
+        background: Rectangle {
+            radius: 12
+            color: tile.hovered ? "#141822" : consolePane.inkCard
+            border.width: 1
+            border.color: consolePane.hairline
+            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        }
+        contentItem: ColumnLayout {
+            spacing: 2
+            Text {
+                Layout.leftMargin: 16; Layout.topMargin: 14
+                text: tile.label
+                font.family: consolePane.sans
+                font.pixelSize: 13
+                color: consolePane.textMuted
+            }
+            Text {
+                Layout.leftMargin: 16
+                text: tile.value
+                font.family: consolePane.sans
+                font.pixelSize: 22
+                font.weight: Font.Medium
+                color: tile.accentValue ? consolePane.accent : consolePane.textPrimary
+            }
+            Text {
+                Layout.leftMargin: 16; Layout.bottomMargin: 14
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                text: tile.detail
+                font.family: consolePane.mono
+                font.pixelSize: 12
+                color: consolePane.textMuted
+            }
+        }
+    }
+
     component NavRow: AbstractButton {
         id: nav
         property string iconName: ""
@@ -448,9 +498,18 @@ Pane {
                     Text {
                         Layout.fillWidth: true
                         elide: Text.ElideRight
-                        text: Chiaki.settings.frameGenEnabled
-                              ? qsTr("Your PS5 at 60 fps, with a generated frame woven between every two real ones")
-                              : qsTr("Frame generation is off, streams play at the console's own frame rate")
+                        text: {
+                            let total = 0, ready = 0;
+                            for (let i = 0; i < hostsView.count; ++i) {
+                                const h = Chiaki.hosts[i];
+                                if (!h || !h.display) continue;
+                                total++;
+                                if (h.state === "ready") ready++;
+                            }
+                            if (total === 0) return qsTr("No consoles yet");
+                            return (total === 1 ? qsTr("1 console") : qsTr("%1 consoles").arg(total))
+                                 + (ready > 0 ? "  ·  " + qsTr("%1 ready").arg(ready) : "");
+                        }
                         font.family: consolePane.sans
                         font.pixelSize: 14
                         color: consolePane.textSecondary
@@ -468,7 +527,6 @@ Pane {
                 id: hostsView
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.bottomMargin: 24
                 keyNavigationWraps: true
                 clip: true
                 spacing: 12
@@ -495,7 +553,7 @@ Pane {
                     visible: modelData.display
                     id: delegate
                     width: ListView.view ? ListView.view.width : 0
-                    height: modelData.display ? 200 : 0
+                    height: modelData.display ? 248 : 0
                     highlighted: ListView.isCurrentItem
                     padding: 20
                     onClicked: connectToHost()
@@ -536,12 +594,23 @@ Pane {
                         spacing: 24
 
                         Rectangle {
-                            Layout.preferredWidth: 160
+                            Layout.preferredWidth: 280
                             Layout.fillHeight: true
                             radius: 12
-                            color: consolePane.inkPage
+                            gradient: Gradient {
+                                GradientStop { position: 0.0; color: "#151925" }
+                                GradientStop { position: 1.0; color: "#0b0d14" }
+                            }
+                            border.width: 1
+                            border.color: consolePane.hairline
+                            // floor line the console stands on
+                            Rectangle {
+                                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 24; rightMargin: 24; bottomMargin: 28 }
+                                height: 1
+                                color: Qt.rgba(238 / 255, 240 / 255, 245 / 255, 0.06)
+                            }
                             Image {
-                                anchors { fill: parent; margins: 16 }
+                                anchors { fill: parent; topMargin: 20; bottomMargin: 28; leftMargin: 24; rightMargin: 24 }
                                 fillMode: Image.PreserveAspectFit
                                 source: "image://svg/console-ps" + (modelData.ps5 ? "5" : "4") + (modelData.state == "standby" ? "#light_standby" : "#light_on")
                                 sourceSize: Qt.size(width, height)
@@ -578,7 +647,7 @@ Pane {
                                 elide: Text.ElideRight
                                 text: modelData.name || qsTr("Console")
                                 font.family: consolePane.sans
-                                font.pixelSize: 24
+                                font.pixelSize: 30
                                 font.weight: Font.Medium
                                 color: consolePane.textPrimary
                             }
@@ -605,28 +674,17 @@ Pane {
 
                             Item { Layout.fillHeight: true }
 
-                            Row {
-                                visible: Chiaki.settings.frameGenEnabled
-                                spacing: 12
-                                LaceStrip { anchors.verticalCenter: parent.verticalCenter }
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: qsTr("30 fps from the console, 60 fps on screen")
-                                    font.family: consolePane.sans
-                                    font.pixelSize: 13
-                                    color: consolePane.textSecondary
-                                }
-                            }
                         }
 
                         ColumnLayout {
                             Layout.alignment: Qt.AlignVCenter
+                            Layout.preferredWidth: 168
                             spacing: 8
                             FlButton {
                                 Layout.fillWidth: true
                                 kind: "primary"
                                 text: !delegate.linked ? qsTr("Link console")
-                                    : Chiaki.settings.frameGenEnabled ? qsTr("Play at 60") : qsTr("Play")
+                                    : qsTr("Play")
                                 glyph: delegate.highlighted ? root.controllerButton("cross") : ""
                                 onClicked: delegate.connectToHost()
                             }
@@ -662,10 +720,14 @@ Pane {
                     anchors.centerIn: parent
                     visible: hostsView.count === 0
                     spacing: 12
-                    LaceStrip {
+                    Image {
                         Layout.alignment: Qt.AlignHCenter
-                        ticks: 6
-                        realColor: consolePane.textMuted
+                        Layout.preferredWidth: 160
+                        Layout.preferredHeight: 120
+                        opacity: 0.35
+                        fillMode: Image.PreserveAspectFit
+                        source: "image://svg/console-ps5#light_standby"
+                        sourceSize: Qt.size(160, 120)
                     }
                     Text {
                         Layout.alignment: Qt.AlignHCenter
@@ -681,6 +743,36 @@ Pane {
                         font.pixelSize: 13
                         color: consolePane.textSecondary
                     }
+                }
+            }
+
+            // Stream setup at a glance; a click opens Settings
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.bottomMargin: 24
+                spacing: 12
+                readonly property var resNames: ["360p", "540p", "720p", "1080p"]
+                SetupTile {
+                    label: qsTr("Frame generation")
+                    value: Chiaki.settings.frameGenEnabled ? qsTr("On") : qsTr("Off")
+                    detail: Chiaki.settings.frameGenEnabled ? qsTr("30 → 60 fps") : qsTr("console frame rate")
+                    accentValue: Chiaki.settings.frameGenEnabled
+                }
+                SetupTile {
+                    label: qsTr("Resolution")
+                    value: parent.resNames[Chiaki.settings.resolutionLocalPS5 - 1] || "1080p"
+                    detail: qsTr("at home") + "  ·  " + (parent.resNames[Chiaki.settings.resolutionRemotePS5 - 1] || "720p") + " " + qsTr("remote")
+                }
+                SetupTile {
+                    label: qsTr("Quality")
+                    value: [qsTr("High"), qsTr("Balanced"), qsTr("Fast")][Chiaki.settings.frameGenQuality] || qsTr("High")
+                    detail: qsTr("generated frames")
+                }
+                SetupTile {
+                    visible: Qt.platform.os === "osx"
+                    label: qsTr("Display")
+                    value: Chiaki.settings.frameGenDisplayHz > 0 ? Chiaki.settings.frameGenDisplayHz + " Hz" : qsTr("Automatic")
+                    detail: qsTr("while streaming")
                 }
             }
         }

@@ -49,73 +49,119 @@ Item {
         }
     }
 
-    ToolBar {
+    // Framelace header: back, title, optional action; quiet ink with a hairline
+    Rectangle {
         id: toolBar
         anchors {
             top: parent.top
             left: parent.left
             right: parent.right
         }
-        height: 80
+        height: 64
+        color: "#07080d"
+
+        Rectangle {
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            height: 1
+            color: Qt.rgba(0.933, 0.941, 0.961, 0.08)
+        }
 
         RowLayout {
             anchors {
                 fill: parent
-                leftMargin: 10
-                rightMargin: 10
+                leftMargin: 16
+                rightMargin: 16
             }
+            spacing: 12
 
-            Button {
-                Layout.fillHeight: true
-                Layout.preferredWidth: 100
-                flat: true
-                text: "❮"
+            AbstractButton {
+                id: backButton
+                Layout.preferredWidth: 36
+                Layout.preferredHeight: 36
                 focusPolicy: Qt.NoFocus
-                Material.roundedScale: Material.SmallScale
                 onClicked: {
                     dialog.rejected();
                     dialog.close();
                 }
+                scale: pressed ? 0.94 : 1.0
+                Behavior on scale { NumberAnimation { duration: backButton.pressed ? 90 : 160; easing.type: Easing.OutCubic } }
+                background: Rectangle {
+                    radius: 10
+                    color: backButton.hovered ? "#232836" : "#1a1e28"
+                    border.width: 1
+                    border.color: Qt.rgba(0.933, 0.941, 0.961, 0.10)
+                }
+                contentItem: Canvas {
+                    onPaint: {
+                        const ctx = getContext("2d");
+                        ctx.reset();
+                        ctx.strokeStyle = "#eef0f5";
+                        ctx.lineWidth = 1.5;
+                        ctx.lineCap = "round";
+                        ctx.lineJoin = "round";
+                        ctx.beginPath();
+                        ctx.moveTo(width / 2 + 3, height / 2 - 6);
+                        ctx.lineTo(width / 2 - 3, height / 2);
+                        ctx.lineTo(width / 2 + 3, height / 2 + 6);
+                        ctx.stroke();
+                    }
+                }
             }
 
-            Item { Layout.fillWidth: true }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+                Text {
+                    id: titleLabel
+                    font.family: "Geist"
+                    font.pixelSize: 20
+                    font.weight: Font.Medium
+                    color: "#eef0f5"
+                }
+                Text {
+                    id: headerLabel
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    elide: Text.ElideRight
+                    font.family: "Geist"
+                    font.pixelSize: 12
+                    color: "#7a8296"
+                }
+            }
 
             Button {
                 id: okButton
-                Layout.fillHeight: true
-                flat: true
-                padding: 30
-                font.pixelSize: 25
+                Layout.preferredHeight: 40
                 focusPolicy: Qt.NoFocus
-                Material.roundedScale: Material.SmallScale
                 onClicked: dialog.accepted()
-                icon.source: "qrc:/icons/options.svg";
-                icon.width: 50
-                icon.height: 50
+                font.family: "Geist"
+                font.pixelSize: 15
+                font.weight: Font.Medium
+                leftPadding: 18
+                rightPadding: 18
+                scale: pressed ? 0.97 : 1.0
+                Behavior on scale { NumberAnimation { duration: okButton.pressed ? 90 : 160; easing.type: Easing.OutCubic } }
+                background: Rectangle {
+                    radius: 10
+                    color: okButton.hovered ? "#ffffff" : "#eef0f5"
+                    opacity: okButton.enabled ? 1 : 0.4
+                }
+                contentItem: Row {
+                    spacing: 8
+                    Image {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 18; height: 18
+                        sourceSize: Qt.size(18, 18)
+                        source: "qrc:/icons/options.svg"
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: okButton.text
+                        font: okButton.font
+                        color: "#0b0d14"
+                    }
+                }
             }
-        }
-
-        Label {
-            id: titleLabel
-            anchors.centerIn: parent
-            horizontalAlignment: Qt.AlignHCenter
-            verticalAlignment: Qt.AlignVCenter
-            font.bold: true
-            font.pixelSize: 26
-        }
-
-        Label {
-            id: headerLabel
-            anchors {
-                top: parent.top
-                left: titleLabel.right
-                right: parent.right
-                verticalCenter: parent.verticalCenter
-            }
-            horizontalAlignment: Qt.AlignHCenter
-            verticalAlignment: Qt.AlignVCenter
-            font.bold: true
-            font.pixelSize: 14
         }
     }
 

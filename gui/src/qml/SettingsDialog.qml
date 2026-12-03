@@ -21,7 +21,7 @@ DialogView {
     property bool quitControllerMapping: true
     id: dialog
     title: qsTr("Settings")
-    header: qsTr("* Defaults in () to right of value or marked with (Default)")
+    header: qsTr("Defaults are shown in brackets on the right")
     buttonVisible: false
     function flickContainsItem(flick, item) {
         let current = item;
