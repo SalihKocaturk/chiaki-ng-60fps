@@ -106,14 +106,12 @@ jobs:
           cmake --build build --config Release
           cmake --install build
 
+      # The old shaderc build link is gone; the Vulkan SDK ships shaderc (headers,
+      # import library and DLL), which libplacebo already finds through the SDK paths.
       - name: Setup shaderc
         run: |
-          $ProgressPreference = 'SilentlyContinue'
-          $url = ((Invoke-WebRequest -UseBasicParsing -Uri "https://storage.googleapis.com/shaderc/badges/build_link_windows_vs2019_release.html").Content | Select-String -Pattern 'url=(.*)"').Matches.Groups[1].Value
-          Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile .\shaderc.zip
-          Expand-Archive -LiteralPath "shaderc.zip" -DestinationPath "."
-          cp "./install/*" "./${{ env.dep_folder }}" -Force -Recurse
-          rm "./install" -r -force
+          New-Item -ItemType Directory -Force "${{ env.dep_folder }}\bin" | Out-Null
+          cp "${{ env.VULKAN_SDK }}Bin\shaderc_shared.dll" "${{ env.dep_folder }}\bin"
 
       - name: Make build directory
         run: |
