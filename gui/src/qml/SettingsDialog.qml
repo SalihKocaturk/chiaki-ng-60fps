@@ -170,13 +170,14 @@ DialogView {
     Item {
         TabBar {
             id: bar
+            background: Rectangle { color: "transparent"; Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Qt.rgba(0.933, 0.941, 0.961, 0.08) } }
             anchors {
                 top: parent.top
                 left: parent.left
                 right: parent.right
                 topMargin: 5
             }
-            TabButton {
+            C.TabButton {
                 id: general
                 text: qsTr("General")
                 focusPolicy: Qt.NoFocus
@@ -194,7 +195,7 @@ DialogView {
                 }
             }
 
-            TabButton {
+            C.TabButton {
                 id: video
                 text: qsTr("Video")
                 focusPolicy: Qt.NoFocus
@@ -224,7 +225,7 @@ DialogView {
                 }
             }
 
-            TabButton {
+            C.TabButton {
                 id: stream
                 text: qsTr("Stream")
                 focusPolicy: Qt.NoFocus
@@ -254,7 +255,7 @@ DialogView {
                 }
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Audio/Wifi")
                 id: audio
                 focusPolicy: Qt.NoFocus
@@ -284,7 +285,7 @@ DialogView {
                 }
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Consoles")
                 id: consoles
                 focusPolicy: Qt.NoFocus
@@ -314,7 +315,7 @@ DialogView {
                 }
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Keys")
                 id: keys
                 focusPolicy: Qt.NoFocus
@@ -344,7 +345,7 @@ DialogView {
                 }
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Controllers")
                 id: controllers
                 focusPolicy: Qt.NoFocus
@@ -374,7 +375,7 @@ DialogView {
                 }
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Remote")
                 id: remote
                 focusPolicy: Qt.NoFocus
@@ -404,7 +405,7 @@ DialogView {
                 }
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Config")
                 id: config
                 focusPolicy: Qt.NoFocus

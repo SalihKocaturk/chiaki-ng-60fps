@@ -29,5 +29,6 @@
     <file>controls/RadioButton.qml</file>
     <file>controls/Slider.qml</file>
     <file>controls/TextField.qml</file>
+    <file>controls/TabButton.qml</file>
   </qresource>
 </RCC>

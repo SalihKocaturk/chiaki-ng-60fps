@@ -33,6 +33,7 @@ DialogView {
     Item {
         TabBar {
             id: bar
+            background: Rectangle { color: "transparent"; Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Qt.rgba(0.933, 0.941, 0.961, 0.08) } }
             anchors {
                 top: parent.top
                 left: parent.left
@@ -40,42 +41,42 @@ DialogView {
                 topMargin: 5
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Config")
                 focusPolicy: Qt.NoFocus
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Scaling")
                 focusPolicy: Qt.NoFocus
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Deinterlace")
                 focusPolicy: Qt.NoFocus
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Debanding")
                 focusPolicy: Qt.NoFocus
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Sigmoidization")
                 focusPolicy: Qt.NoFocus
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Color")
                 focusPolicy: Qt.NoFocus
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Peak Detection")
                 focusPolicy: Qt.NoFocus
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Color Mapping")
                 focusPolicy: Qt.NoFocus
             }
