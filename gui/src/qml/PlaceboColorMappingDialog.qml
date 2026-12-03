@@ -58,6 +58,7 @@ DialogView {
     Item {
         TabBar {
             id: bar
+            background: Rectangle { color: "transparent"; Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Qt.rgba(0.933, 0.941, 0.961, 0.08) } }
             anchors {
                 top: parent.top
                 left: parent.left
@@ -65,27 +66,27 @@ DialogView {
                 topMargin: 5
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Gamut Mapping 1")
                 focusPolicy: Qt.NoFocus
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Gamut Mapping 2")
                 focusPolicy: Qt.NoFocus
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Tone-mapping 1")
                 focusPolicy: Qt.NoFocus
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Tone-mapping 2")
                 focusPolicy: Qt.NoFocus
             }
 
-           TabButton {
+           C.TabButton {
                 text: qsTr("Tone-mapping 3")
                 focusPolicy: Qt.NoFocus
             }

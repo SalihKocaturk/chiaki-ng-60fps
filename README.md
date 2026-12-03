@@ -1,6 +1,8 @@
-# chiaki-ng-60fps
+<img src="gui/chiaking.png" width="96" alt="">
 
-**Play Grand Theft Auto VI at 60 fps on your PC or Mac.** GTA VI runs at 30 fps on PS5; this fork of [chiaki-ng](https://github.com/streetpea/chiaki-ng) streams it to your computer and doubles it to **60 fps** with GPU optical-flow frame generation.
+# Framelace
+
+**Play Grand Theft Auto VI at 60 fps on your PC or Mac.** GTA VI runs at 30 fps on PS5; Framelace, a fork of [chiaki-ng](https://github.com/streetpea/chiaki-ng) streams it to your computer and doubles it to **60 fps** with GPU optical-flow frame generation.
 
 That is the main goal of the project. It works the same way with any other 30 fps PS5 game.
 
@@ -16,12 +18,12 @@ That is the main goal of the project. It works the same way with any other 30 fp
 
 ## Download
 
-Both are on [Releases](https://github.com/SalihKocaturk/chiaki-ng-60fps/releases); pick the one for your computer.
+Both are on [Releases](https://github.com/SalihKocaturk/framelace/releases); pick the one for your computer.
 
 | | File | Frame generation |
 |---|---|---|
-| **Windows** (NVIDIA RTX) | `chiaki-ng-60fps-setup.exe` | GPU optical flow engine |
-| **macOS** (Apple Silicon) | `chiaki-ng-60fps-macos-arm64.dmg` | compute shader optical flow |
+| **Windows** (NVIDIA RTX) | `framelace-setup.exe` | GPU optical flow engine |
+| **macOS** (Apple Silicon) | `Framelace-macos-arm64.dmg` | compute shader optical flow |
 
 ### Windows
 
@@ -54,7 +56,7 @@ Tested on an RTX 4060 Laptop GPU, 1080p30, 240 Hz display, playing Grand Theft A
 
 ## Building (Windows)
 
-Built with clang-cl + vcpkg following `.github/workflows/build-windows-x86.yml`, plus Qt 6, the Vulkan SDK and libplacebo. The helper scripts are in `scripts/windows-framegen/` (`build.ps1 placebo|configure|build|deploy`; they expect to sit in a `tools/` folder next to the `chiaki-ng` checkout). The installer is built from `scripts/chiaki-ng-60fps.iss` with Inno Setup 6.
+Built with clang-cl + vcpkg following `.github/workflows/build-windows-x86.yml`, plus Qt 6, the Vulkan SDK and libplacebo. The helper scripts are in `scripts/windows-framegen/` (`build.ps1 placebo|configure|build|deploy`; they expect to sit in a `tools/` folder next to the `chiaki-ng` checkout). The installer is built from `scripts/framelace.iss` with Inno Setup 6.
 
 ## License and credits
 
@@ -90,3 +92,8 @@ This project is not endorsed or certified by Sony Interactive Entertainment LLC.
 
 Chiaki is a Free and Open Source Software Client for PlayStation 4 and PlayStation 5 Remote Play
 for Linux, FreeBSD, OpenBSD, Android, macOS, Windows, Nintendo Switch and potentially even more platforms.
+
+
+## Updates
+
+Framelace checks GitHub for a new release when it starts. If there is one, a banner asks before anything happens; click **Update** and it downloads the file for your platform, checks it against the SHA-256 that GitHub publishes for it, installs it and reopens. It never checks or installs during a stream.

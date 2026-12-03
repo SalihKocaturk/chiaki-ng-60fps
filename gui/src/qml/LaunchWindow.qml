@@ -14,7 +14,7 @@ Window {
     x: Screen.virtualX + (Screen.width - width) / 2
     y: Screen.virtualY + (Screen.height - height) / 2
     visible: true
-    title: "chiaki-ng"
+    title: "Framelace"
     color: "#0d0520"
 
     readonly property color ink: "#fff6fb"

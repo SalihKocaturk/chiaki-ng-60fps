@@ -1,5 +1,41 @@
 <RCC>
   <qresource prefix="/icons">
+    <file>fl-consoles.svg</file>
+    <file>fl-consoles-on.svg</file>
+    <file>fl-consoles-ink.svg</file>
+    <file>fl-consoles-accent.svg</file>
+    <file>fl-globe.svg</file>
+    <file>fl-globe-on.svg</file>
+    <file>fl-globe-ink.svg</file>
+    <file>fl-globe-accent.svg</file>
+    <file>fl-sliders.svg</file>
+    <file>fl-sliders-on.svg</file>
+    <file>fl-sliders-ink.svg</file>
+    <file>fl-sliders-accent.svg</file>
+    <file>fl-plus.svg</file>
+    <file>fl-plus-on.svg</file>
+    <file>fl-plus-ink.svg</file>
+    <file>fl-plus-accent.svg</file>
+    <file>fl-download.svg</file>
+    <file>fl-download-on.svg</file>
+    <file>fl-download-ink.svg</file>
+    <file>fl-download-accent.svg</file>
+    <file>fl-refresh.svg</file>
+    <file>fl-refresh-on.svg</file>
+    <file>fl-refresh-ink.svg</file>
+    <file>fl-refresh-accent.svg</file>
+    <file>fl-radar.svg</file>
+    <file>fl-radar-on.svg</file>
+    <file>fl-radar-ink.svg</file>
+    <file>fl-radar-accent.svg</file>
+    <file>fl-link.svg</file>
+    <file>fl-link-on.svg</file>
+    <file>fl-link-ink.svg</file>
+    <file>fl-link-accent.svg</file>
+    <file>fl-x.svg</file>
+    <file>fl-x-on.svg</file>
+    <file>fl-x-ink.svg</file>
+    <file>fl-x-accent.svg</file>
     <file>settings-20px.svg</file>
     <file>add-24px.svg</file>
     <file>discover-24px.svg</file>
@@ -24,6 +60,10 @@
     <file>steam_landscape.png</file>
     <file>steam_logo.png</file>
     <file>steam_portrait.png</file>
+  </qresource>
+  <qresource prefix="/fonts">
+    <file alias="Geist-Variable.ttf">fonts/Geist-Variable.ttf</file>
+    <file alias="GeistMono-Variable.ttf">fonts/GeistMono-Variable.ttf</file>
   </qresource>
   <qresource prefix="/launch">
     <file alias="scene.svg">launch/scene.svg</file>

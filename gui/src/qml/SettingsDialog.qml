@@ -20,8 +20,11 @@ DialogView {
     readonly property bool frameGenForces30: Chiaki.settings.frameGenEnabled && Chiaki.settings.rendererBackend == 0 && Chiaki.settings.directFrameMapping
     property bool quitControllerMapping: true
     id: dialog
-    title: qsTr("Settings")
-    header: qsTr("* Defaults in () to right of value or marked with (Default)")
+    readonly property bool isSettings: true
+    property alias currentTab: bar.currentIndex
+    backVisible: false
+    title: bar.currentItem ? bar.currentItem.text : qsTr("Settings")
+    header: qsTr("Defaults are shown in brackets on the right")
     buttonVisible: false
     function flickContainsItem(flick, item) {
         let current = item;
@@ -106,6 +109,37 @@ DialogView {
         if (item)
             item.forceActiveFocus(Qt.TabFocusReason);
     }
+    // Open a tab and scroll a part of it into view: used by the home screen tiles.
+    function revealSection(name) {
+        const targets = {
+            "framegen": { tab: 1, item: frameGenSection, focus: frameGenCheck, flash: frameGenFlash },
+            "resolution": { tab: 2, item: resolutionLocalPS5, focus: resolutionLocalPS5, flash: null }
+        };
+        const t = targets[name];
+        if (!t)
+            return;
+        bar.currentIndex = t.tab;
+        revealTimer.target = t;
+        revealTimer.restart();
+    }
+    Timer {
+        id: revealTimer
+        property var target: null
+        interval: 60
+        onTriggered: {
+            const flick = dialog.activeSettingsFlick();
+            if (!flick || !target)
+                return;
+            const top = target.item.mapToItem(flick.contentItem, 0, 0).y - 24;
+            const maxY = Math.max(0, flick.contentHeight - flick.height);
+            flick.contentY = Math.max(0, Math.min(maxY, top));
+            if (target.focus && target.focus.enabled)
+                target.focus.forceActiveFocus(Qt.TabFocusReason);
+            if (target.flash)
+                target.flash.restart();
+        }
+    }
+
     function activeSettingsFlick() {
         switch (bar.currentIndex) {
         case 0: return generalFlick;
@@ -170,13 +204,17 @@ DialogView {
     Item {
         TabBar {
             id: bar
+            // Sections are picked in the Framelace sidebar; the bar only keeps the index.
+            visible: false
+            height: 0
+            background: Rectangle { color: "transparent"; Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Qt.rgba(0.933, 0.941, 0.961, 0.08) } }
             anchors {
                 top: parent.top
                 left: parent.left
                 right: parent.right
                 topMargin: 5
             }
-            TabButton {
+            C.TabButton {
                 id: general
                 text: qsTr("General")
                 focusPolicy: Qt.NoFocus
@@ -194,7 +232,7 @@ DialogView {
                 }
             }
 
-            TabButton {
+            C.TabButton {
                 id: video
                 text: qsTr("Video")
                 focusPolicy: Qt.NoFocus
@@ -224,7 +262,7 @@ DialogView {
                 }
             }
 
-            TabButton {
+            C.TabButton {
                 id: stream
                 text: qsTr("Stream")
                 focusPolicy: Qt.NoFocus
@@ -254,8 +292,8 @@ DialogView {
                 }
             }
 
-            TabButton {
-                text: qsTr("Audio/Wifi")
+            C.TabButton {
+                text: qsTr("Audio and Wi-Fi")
                 id: audio
                 focusPolicy: Qt.NoFocus
                 Image {
@@ -284,7 +322,7 @@ DialogView {
                 }
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Consoles")
                 id: consoles
                 focusPolicy: Qt.NoFocus
@@ -314,7 +352,7 @@ DialogView {
                 }
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Keys")
                 id: keys
                 focusPolicy: Qt.NoFocus
@@ -344,7 +382,7 @@ DialogView {
                 }
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Controllers")
                 id: controllers
                 focusPolicy: Qt.NoFocus
@@ -374,7 +412,7 @@ DialogView {
                 }
             }
 
-            TabButton {
+            C.TabButton {
                 text: qsTr("Remote")
                 id: remote
                 focusPolicy: Qt.NoFocus
@@ -404,8 +442,8 @@ DialogView {
                 }
             }
 
-            TabButton {
-                text: qsTr("Config")
+            C.TabButton {
+                text: qsTr("Profiles and backup")
                 id: config
                 focusPolicy: Qt.NoFocus
                 Image {
@@ -999,15 +1037,28 @@ DialogView {
                     // Frame generation (30 -> 60 fps). Read when the Vulkan device is
                     // created, so every change here restarts the application.
                     ColumnLayout {
+                        id: frameGenSection
                         Layout.columnSpan: 3
                         Layout.fillWidth: true
                         Layout.topMargin: 16
                         spacing: 4
 
                         Label {
+                            id: frameGenHeading
                             Layout.alignment: Qt.AlignHCenter
-                            text: qsTr("Additional: Frame Generation (chiaki-ng-60fps)")
-                            font.bold: true
+                            text: qsTr("Frame generation")
+                            font.family: "Geist"
+                            font.pixelSize: 20
+                            font.weight: Font.Medium
+                            color: "#eef0f5"
+                            // Flashes cobalt when Framelace jumps here from the home screen
+                            SequentialAnimation on color {
+                                id: frameGenFlash
+                                running: false
+                                ColorAnimation { to: "#6ea8ff"; duration: 160; easing.type: Easing.OutCubic }
+                                PauseAnimation { duration: 700 }
+                                ColorAnimation { to: "#eef0f5"; duration: 400; easing.type: Easing.OutCubic }
+                            }
                         }
 
                         Label {

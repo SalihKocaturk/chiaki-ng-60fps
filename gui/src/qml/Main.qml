@@ -12,7 +12,8 @@ Item {
     readonly property bool preferSeparateStreamSettingsWindows: Chiaki.window.runtimeRendererBackend === 1 && Chiaki.session
     property bool useSeparateStreamSettingsWindows: false
     Material.theme: Material.Dark
-    Material.accent: "#00a7ff"
+    Material.accent: "#6ea8ff"
+    Material.background: "#0b0d14"
 
     function controllerButton(name) {
         let type = "deck";
@@ -186,8 +187,15 @@ Item {
         stack.push(registDialogComponent, {host: host, ps5: ps5});
     }
 
-    function showSettingsDialog() {
-        stack.push(settingsDialogComponent);
+    function showSettingsDialog(section) {
+        if (!(stack.currentItem && stack.currentItem.isSettings)) {
+            if (stack.depth > 1)
+                stack.pop(stack.get(0), StackView.Immediate);
+            stack.push(settingsDialogComponent);
+        }
+        shellSidebar.lastPart = section === "framegen" ? section : "";
+        if (section && stack.currentItem && stack.currentItem.isSettings)
+            stack.currentItem.revealSection(section);
     }
 
     function showDisplaySettingsDialog() {
@@ -254,9 +262,21 @@ Item {
         visible: !Chiaki.window.hasVideo && !Chiaki.window.keepVideo
     }
 
+    // Shell: the sidebar stays while the right side changes; hidden during a stream.
+    readonly property bool shellVisible: stack.currentItem !== null && stack.get(0) !== null && stack.get(0).isHome === true
+
+    Sidebar {
+        id: shellSidebar
+        anchors { top: parent.top; bottom: parent.bottom; left: parent.left }
+        stackView: stack
+        visible: root.shellVisible
+    }
+
     StackView {
         id: stack
         anchors.fill: parent
+        anchors.leftMargin: root.shellVisible ? shellSidebar.width : 0
+        clip: true
         hoverEnabled: false
         initialItem: mainViewComponent
         font.pixelSize: 20
