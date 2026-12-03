@@ -270,6 +270,26 @@ Rectangle {
                 font.pixelSize: 12
                 color: sidebar.textMuted
             }
+            // An update stays visible everywhere, not only on the home screen
+            AbstractButton {
+                id: updateRow
+                readonly property string st: Chiaki.updater.state
+                visible: st === "available" || st === "downloading" || st === "installing" || st === "error"
+                focusPolicy: Qt.NoFocus
+                enabled: st === "available" || st === "error"
+                onClicked: Chiaki.updater.install()
+                contentItem: Text {
+                    text: updateRow.st === "downloading" ? qsTr("Downloading %1 · %2%").arg(Chiaki.updater.latestVersion).arg(Math.round(Chiaki.updater.progress * 100))
+                        : updateRow.st === "installing" ? qsTr("Installing %1").arg(Chiaki.updater.latestVersion)
+                        : updateRow.st === "error" ? qsTr("Update failed · try again")
+                        : qsTr("Update to %1").arg(Chiaki.updater.latestVersion)
+                    font.family: "Geist"
+                    font.pixelSize: 12
+                    font.weight: Font.Medium
+                    font.underline: updateRow.hovered && updateRow.enabled
+                    color: sidebar.accent
+                }
+            }
         }
     }
 }

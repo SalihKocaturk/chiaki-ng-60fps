@@ -333,12 +333,6 @@ Pane {
                     }
                     FlButton {
                         visible: updateBanner.st === "available" || updateBanner.st === "error"
-                        kind: "quiet"
-                        text: qsTr("Later")
-                        onClicked: Chiaki.updater.dismiss()
-                    }
-                    FlButton {
-                        visible: updateBanner.st === "available" || updateBanner.st === "error"
                         kind: "primary"
                         implicitHeight: 36
                         text: updateBanner.st === "error" ? qsTr("Try again") : qsTr("Update")

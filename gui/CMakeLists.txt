@@ -116,7 +116,7 @@ endif()
 
 target_link_libraries(chiaki Qt::Core Qt::Gui Qt::GuiPrivate Qt::Concurrent Qt::Svg Qt::Qml Qt::Quick Qt::Widgets Qt::Network)
 # Framelace release version: the in-app updater compares it with the latest GitHub release.
-set(FRAMELACE_VERSION "1.4.1")
+set(FRAMELACE_VERSION "1.4.2")
 target_compile_definitions(chiaki PRIVATE FRAMELACE_VERSION="${FRAMELACE_VERSION}")
 if (${Qt6DBus_FOUND} AND NOT WIN32)
 	target_link_libraries(chiaki Qt::DBus)
