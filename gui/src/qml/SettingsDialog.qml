@@ -119,11 +119,11 @@ DialogView {
         if (!t)
             return;
         bar.currentIndex = t.tab;
-        revealTimer.target = t;
-        revealTimer.restart();
+        dialog.revealTimer.target = t;
+        dialog.revealTimer.restart();
     }
-    Timer {
-        id: revealTimer
+    // DialogView's default property only takes Items, so the Timer is held in a property.
+    property Timer revealTimer: Timer {
         property var target: null
         interval: 60
         onTriggered: {

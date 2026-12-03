@@ -7041,6 +7041,21 @@ void QmlMainWindow::measPresented(qint64 present_us, bool deferred)
             const FrameInterpolator::GpuStats g = frame_interp->takeGpuStats();
             if (g.of.n > 0 && g.total_avg > 0.0)
                 fg_lead_floor_us = qBound(qint64(5000), static_cast<qint64>((g.total_avg + 1.0) * 1000.0), qint64(20000));
+            // Too heavy for this GPU: generating a frame takes most of a display slot and
+            // frames are being dropped. Two such 10 s windows in a row step quality down
+            // one level (high -> balanced -> fast); the switch happens in render().
+            if (fg_skip_next_window) {
+                fg_skip_next_window = false;
+                fg_slow_windows = 0;
+            } else if (g.of.n > 0 && frame_interp->qualityLevel() < 2) {
+                const bool gpu_bound = g.total_avg > expected_ms * 0.8;
+                const bool dropping = !meas_gap_ms.empty() && lost * 100 > static_cast<int>(meas_gap_ms.size()) * 5;
+                fg_slow_windows = (gpu_bound && dropping) ? fg_slow_windows + 1 : 0;
+                if (fg_slow_windows >= 2 && fg_quality_pending < 0) {
+                    fg_quality_pending = frame_interp->qualityLevel() + 1;
+                    fg_slow_windows = 0;
+                }
+            }
             line << " gpu_avg_ms=" << g.total_avg << " gpu_p99_ub_ms=" << g.total_p99_ub
                  << " of_n=" << g.of.n << " of_avg=" << g.of.avg << " of_p99=" << g.of.p99 << " of_max=" << g.of.max
                  << " luma_avg=" << g.luma.avg << " luma_p99=" << g.luma.p99
@@ -7483,6 +7498,21 @@ void QmlMainWindow::render()
                 meas_new_image = true;
             }
             av_frame_free(&incoming);
+        }
+        // Automatic quality step-down (see measPresented). Swap the interpolator only while a
+        // real frame is on screen, so nothing shown still points into the old one.
+        if (fg_quality_pending >= 0 && frame_interp && !fg_showing_mid) {
+            const int q = fg_quality_pending;
+            fg_quality_pending = -1;
+            if (pl_gpu gpu = placeboGpu())
+                pl_gpu_finish(gpu);
+            if (FrameInterpolator *lighter = FrameInterpolator::create(placebo_log, placebo_vulkan, q)) {
+                delete frame_interp;
+                frame_interp = lighter;
+                fg_skip_next_window = true;
+                qCInfo(chiakiGui) << "[framegen] GPU could not keep up, quality lowered to" << q;
+                QMetaObject::invokeMethod(this, [this, q]() { emit frameGenQualityLowered(q); }, Qt::QueuedConnection);
+            }
         }
         if (frame_interp && (fg_shown.num_planes > 0 || !fg_queue.empty() || fg_has_pending_real)) {
             fg_active = true;

@@ -314,6 +314,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
 
     setConnectState(PsnConnectState::NotStarted);
     connect(settings_qml, &QmlSettings::audioVolumeChanged, this, &QmlBackend::updateAudioVolume);
+    // Remember an automatic frame generation step-down, so the next stream starts there too.
+    connect(window, &QmlMainWindow::frameGenQualityLowered, settings_qml, &QmlSettings::setFrameGenQuality);
     connect(settings_qml, &QmlSettings::placeboChanged, window, &QmlMainWindow::updatePlacebo);
         connect(settings_qml,
             &QmlSettings::vSyncEnabledChanged,
@@ -508,6 +510,11 @@ bool QmlBackend::prepareFrameForPresentation(ChiakiFfmpegFrame &frame, bool use_
 
 QmlBackend::~QmlBackend()
 {
+    // The PSN host lookup runs on the thread pool and uses this object and its
+    // settings; quitting while it ran crashed in updatePsnHostsThread.
+    psn_hosts_watcher.disconnect();
+    if (psn_hosts_future.isRunning())
+        psn_hosts_future.waitForFinished();
     teardownSession();
 #ifdef CHIAKI_HAVE_WEBENGINE
     if(request_interceptor)

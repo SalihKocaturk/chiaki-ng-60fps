@@ -44,6 +44,8 @@ public:
     void reset() { has_prev_luma = false; }
 
     const struct pl_frame *midFrame() const { return &mid; }
+    // 0 high / 1 balanced / 2 fast, as passed to create()
+    int qualityLevel() const { return quality; }
 
     // Counters for logging / stats.
     uint64_t producedFrames() const { return produced; }
