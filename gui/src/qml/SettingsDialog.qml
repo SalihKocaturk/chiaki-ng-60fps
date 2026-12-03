@@ -1006,7 +1006,7 @@ DialogView {
 
                         Label {
                             Layout.alignment: Qt.AlignHCenter
-                            text: qsTr("Additional: Frame Generation (chiaki-ng-60fps)")
+                            text: qsTr("Frame generation")
                             font.bold: true
                         }
 
