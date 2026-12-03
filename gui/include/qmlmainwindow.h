@@ -191,8 +191,15 @@ signals:
     void loadingTransitionCompleteChanged();
     void statsOverlayActiveChanged();
     void frameGenStatsChanged();
+    // Frame generation could not keep up and switched to a lighter quality (0 high / 1 balanced / 2 fast).
+    void frameGenQualityLowered(int quality);
 
 private:
+    // Automatic quality step-down (render thread): slow 10 s windows in a row, the level to switch to,
+    // and whether the next window still holds stats from before a switch.
+    int fg_slow_windows = 0;
+    int fg_quality_pending = -1;
+    bool fg_skip_next_window = false;
     friend class BufferedPlaybackPacerThread;
     friend class DeferredPresentPacerThread;
     friend class DeferredSwapThread;

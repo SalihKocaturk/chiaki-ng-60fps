@@ -90,12 +90,6 @@ Rectangle {
                 height: 1
                 color: Qt.rgba(1, 1, 1, 0.06)
             }
-            Rectangle {
-                visible: nav.current && nav.sub
-                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                width: 2; height: 14; radius: 1
-                color: sidebar.accent
-            }
         }
         contentItem: Row {
             leftPadding: nav.deep ? 52 : (nav.sub ? 36 : 10)
