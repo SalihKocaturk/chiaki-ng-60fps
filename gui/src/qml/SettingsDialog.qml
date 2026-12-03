@@ -20,7 +20,10 @@ DialogView {
     readonly property bool frameGenForces30: Chiaki.settings.frameGenEnabled && Chiaki.settings.rendererBackend == 0 && Chiaki.settings.directFrameMapping
     property bool quitControllerMapping: true
     id: dialog
-    title: qsTr("Settings")
+    readonly property bool isSettings: true
+    property alias currentTab: bar.currentIndex
+    backVisible: false
+    title: bar.currentItem ? bar.currentItem.text : qsTr("Settings")
     header: qsTr("Defaults are shown in brackets on the right")
     buttonVisible: false
     function flickContainsItem(flick, item) {
@@ -170,6 +173,9 @@ DialogView {
     Item {
         TabBar {
             id: bar
+            // Sections are picked in the Framelace sidebar; the bar only keeps the index.
+            visible: false
+            height: 0
             background: Rectangle { color: "transparent"; Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Qt.rgba(0.933, 0.941, 0.961, 0.08) } }
             anchors {
                 top: parent.top
@@ -256,7 +262,7 @@ DialogView {
             }
 
             C.TabButton {
-                text: qsTr("Audio/Wifi")
+                text: qsTr("Audio and Wi-Fi")
                 id: audio
                 focusPolicy: Qt.NoFocus
                 Image {
@@ -406,7 +412,7 @@ DialogView {
             }
 
             C.TabButton {
-                text: qsTr("Config")
+                text: qsTr("Profiles and backup")
                 id: config
                 focusPolicy: Qt.NoFocus
                 Image {

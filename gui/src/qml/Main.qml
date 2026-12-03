@@ -255,9 +255,21 @@ Item {
         visible: !Chiaki.window.hasVideo && !Chiaki.window.keepVideo
     }
 
+    // Shell: the sidebar stays while the right side changes; hidden during a stream.
+    readonly property bool shellVisible: stack.currentItem !== null && stack.get(0) !== null && stack.get(0).isHome === true
+
+    Sidebar {
+        id: shellSidebar
+        anchors { top: parent.top; bottom: parent.bottom; left: parent.left }
+        stackView: stack
+        visible: root.shellVisible
+    }
+
     StackView {
         id: stack
         anchors.fill: parent
+        anchors.leftMargin: root.shellVisible ? shellSidebar.width : 0
+        clip: true
         hoverEnabled: false
         initialItem: mainViewComponent
         font.pixelSize: 20

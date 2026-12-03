@@ -10,6 +10,7 @@ Item {
     property alias buttonText: okButton.text
     property alias buttonEnabled: okButton.enabled
     property alias buttonVisible: okButton.visible
+    property alias backVisible: backButton.visible
     property Item restoreFocusItem
     default property Item mainItem: null
 

@@ -11,6 +11,7 @@ import org.streetpea.chiaking
 Pane {
     padding: 0
     id: consolePane
+    readonly property bool isHome: true
 
     readonly property color inkDeep: "#07080d"
     readonly property color inkPage: "#0b0d14"
@@ -59,7 +60,7 @@ Pane {
                  hostsView.incrementCurrentIndex()
         }
     }
-    Keys.onMenuPressed: settingsButton.clicked()
+    Keys.onMenuPressed: root.showSettingsDialog()
     Keys.onReturnPressed: if (hostsView.currentItem) hostsView.currentItem.connectToHost()
     Keys.onYesPressed: if (hostsView.currentItem) hostsView.currentItem.wakeUpHost()
     Keys.onNoPressed: if (hostsView.currentItem) hostsView.currentItem.deleteHost()
@@ -272,132 +273,6 @@ Pane {
     RowLayout {
         anchors.fill: parent
         spacing: 0
-
-        // Sidebar
-        Rectangle {
-            Layout.fillHeight: true
-            Layout.preferredWidth: 248
-            color: consolePane.inkDeep
-
-            Rectangle {
-                anchors { top: parent.top; bottom: parent.bottom; right: parent.right }
-                width: 1
-                color: consolePane.hairline
-            }
-
-            ColumnLayout {
-                anchors { fill: parent; topMargin: 20; bottomMargin: 20; leftMargin: 12; rightMargin: 12 }
-                spacing: 24
-
-                Row {
-                    Layout.leftMargin: 8
-                    spacing: 10
-                    LaceStrip {
-                        anchors.verticalCenter: parent.verticalCenter
-                        ticks: 4
-                        tickHeight: 16
-                        realColor: consolePane.accent
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "framelace"
-                        font.family: consolePane.sans
-                        font.pixelSize: 17
-                        font.weight: Font.Medium
-                        color: consolePane.textPrimary
-                    }
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    NavRow { text: qsTr("Consoles"); iconName: "consoles"; current: true }
-                    NavRow {
-                        text: Chiaki.settings.psnAuthToken ? qsTr("Refresh PSN consoles") : qsTr("Remote over internet")
-                        iconName: Chiaki.settings.psnAuthToken ? "refresh" : "globe"
-                        onClicked: Chiaki.settings.psnAuthToken ? Chiaki.refreshPsnToken() : root.showPSNTokenDialog(false)
-                    }
-                    NavRow {
-                        id: settingsButton
-                        text: qsTr("Settings")
-                        iconName: "sliders"
-                        onClicked: root.showSettingsDialog()
-                    }
-                    NavRow {
-                        visible: typeof Chiaki.createSteamShortcut === "function"
-                        text: qsTr("Steam shortcut")
-                        iconName: "link"
-                        onClicked: root.showSteamShortcutDialog(false)
-                    }
-                }
-
-                Item { Layout.fillHeight: true }
-
-                // Local discovery, as a quiet switch row
-                AbstractButton {
-                    id: discoverRow
-                    Layout.fillWidth: true
-                    implicitHeight: 36
-                    focusPolicy: Qt.NoFocus
-                    onClicked: Chiaki.discoveryEnabled = !Chiaki.discoveryEnabled
-                    background: Rectangle { radius: 8; color: discoverRow.hovered ? consolePane.inkCard : "transparent" }
-                    contentItem: RowLayout {
-                        spacing: 10
-                        Image {
-                            Layout.leftMargin: 10
-                            width: 16; height: 16
-                            sourceSize: Qt.size(16, 16)
-                            source: "qrc:/icons/fl-radar.svg"
-                        }
-                        Text {
-                            Layout.fillWidth: true
-                            text: qsTr("Search local network")
-                            font.family: consolePane.sans
-                            font.pixelSize: 14
-                            color: consolePane.textSecondary
-                        }
-                        Rectangle {
-                            Layout.rightMargin: 6
-                            width: 32; height: 20; radius: 10
-                            color: Chiaki.discoveryEnabled ? consolePane.accent : consolePane.inkRaised
-                            border.width: Chiaki.discoveryEnabled ? 0 : 1
-                            border.color: Qt.rgba(238 / 255, 240 / 255, 245 / 255, 0.14)
-                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                            Rectangle {
-                                width: 14; height: 14; radius: 7
-                                y: 3
-                                x: Chiaki.discoveryEnabled ? 15 : 3
-                                color: Chiaki.discoveryEnabled ? consolePane.inkPage : consolePane.textSecondary
-                                Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                            }
-                        }
-                    }
-                }
-
-                ColumnLayout {
-                    Layout.leftMargin: 8
-                    spacing: 12
-                    Row {
-                        spacing: 8
-                        Keycap { label: "L1"; anchors.verticalCenter: parent.verticalCenter }
-                        Keycap { label: "R3"; anchors.verticalCenter: parent.verticalCenter }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("PIN · add console")
-                            font.family: consolePane.sans
-                            font.pixelSize: 12
-                            color: consolePane.textMuted
-                        }
-                    }
-                    Text {
-                        text: "v" + Chiaki.updater.currentVersion + " · " + qsTr("fork of chiaki-ng")
-                        font.family: consolePane.mono
-                        font.pixelSize: 12
-                        color: consolePane.textMuted
-                    }
-                }
-            }
-        }
 
         // Content
         ColumnLayout {
