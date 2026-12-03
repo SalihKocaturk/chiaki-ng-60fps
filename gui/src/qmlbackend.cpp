@@ -508,6 +508,11 @@ bool QmlBackend::prepareFrameForPresentation(ChiakiFfmpegFrame &frame, bool use_
 
 QmlBackend::~QmlBackend()
 {
+    // The PSN host lookup runs on the thread pool and uses this object and its
+    // settings; quitting while it ran crashed in updatePsnHostsThread.
+    psn_hosts_watcher.disconnect();
+    if (psn_hosts_future.isRunning())
+        psn_hosts_future.waitForFinished();
     teardownSession();
 #ifdef CHIAKI_HAVE_WEBENGINE
     if(request_interceptor)
