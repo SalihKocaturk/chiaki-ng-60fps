@@ -144,52 +144,95 @@ Item {
     Rectangle {
         id: loadingView
         anchors.fill: parent
-        color: "black"
+        color: "#07080d"
         opacity: sessionError || sessionLoading || (Chiaki.settings.audioVideoDisabled & 0x02) ? 1.0 : 0.0
         visible: opacity
 
         Behavior on opacity { NumberAnimation { duration: 250 } }
 
         Item {
-            anchors {
-                top: parent.verticalCenter
-                left: parent.left
-                right: parent.right
-                bottom: parent.bottom
-            }
+            anchors.fill: parent
 
-            BusyIndicator {
+            // Connecting: the Framelace lace strip, a light running along it
+            Item {
                 id: spinner
                 anchors.centerIn: parent
-                width: 70
-                height: width
+                anchors.verticalCenterOffset: -48
+                width: laceRow.implicitWidth
+                height: 28
                 visible: sessionLoading
-                running: sessionLoading
+                property real phase: 0
+                NumberAnimation on phase {
+                    running: sessionLoading
+                    from: 0; to: 10
+                    duration: 1400
+                    loops: Animation.Infinite
+                }
+                Row {
+                    id: laceRow
+                    anchors.centerIn: parent
+                    spacing: 4
+                    Repeater {
+                        model: 10
+                        Rectangle {
+                            required property int index
+                            width: 6
+                            height: 28
+                            radius: 2
+                            color: index % 2 === 0 ? "#eef0f5" : "transparent"
+                            border.width: index % 2 === 0 ? 0 : 1.5
+                            border.color: "#6ea8ff"
+                            opacity: Math.floor(spinner.phase) === index ? 1.0 : 0.22
+                            Behavior on opacity { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+                        }
+                    }
+                }
             }
 
-            Label {
+            Text {
+                id: connectTitle
                 anchors {
                     top: spinner.bottom
                     horizontalCenter: spinner.horizontalCenter
-                    topMargin: 30
-                }
-                text: {
-                    if(Chiaki.settings.dpadTouchEnabled)
-                    {
-                        if(Chiaki.settings.audioVideoDisabled == 0x01)
-                            qsTr("Audio Disabled in settings\n") + qsTr("Press %1 to open stream menu").arg(Chiaki.controllers.length ? Chiaki.settings.stringForStreamMenuShortcut() : "Ctrl+O") + "\n" + qsTr("Press %1 to toggle between regular dpad and dpad touch").arg(Chiaki.settings.stringForDpadShortcut())
-                        else
-                            qsTr("Press %1 to open stream menu").arg(Chiaki.controllers.length ? Chiaki.settings.stringForStreamMenuShortcut() : "Ctrl+O") + "\n" + qsTr("Press %1 to toggle between regular dpad and dpad touch").arg(Chiaki.settings.stringForDpadShortcut())
-                    }
-                    else
-                    {
-                        if(Chiaki.settings.audioVideoDisabled == 0x01)
-                            qsTr("Audio Disabled in settings\n") + qsTr("Press %1 to open stream menu").arg(Chiaki.controllers.length ? Chiaki.settings.stringForStreamMenuShortcut() : "Ctrl+O")
-                        else
-                            qsTr("Press %1 to open stream menu").arg(Chiaki.controllers.length ? Chiaki.settings.stringForStreamMenuShortcut() : "Ctrl+O")
-                    }
+                    topMargin: 28
                 }
                 visible: sessionLoading
+                text: {
+                    const host = !Chiaki.session ? "" : (Chiaki.settings.streamerMode ? qsTr("your console") : Chiaki.session.host);
+                    if (Chiaki.session && Chiaki.session.connected)
+                        return qsTr("Connected, starting the picture");
+                    return host ? qsTr("Connecting to %1").arg(host) : qsTr("Connecting");
+                }
+                font.family: "Geist"
+                font.pixelSize: 20
+                font.weight: Font.Medium
+                color: "#eef0f5"
+            }
+
+            Text {
+                anchors {
+                    top: connectTitle.bottom
+                    horizontalCenter: spinner.horizontalCenter
+                    topMargin: 10
+                }
+                visible: sessionLoading
+                horizontalAlignment: Text.AlignHCenter
+                lineHeight: 1.4
+                font.family: "Geist"
+                font.pixelSize: 14
+                color: "#7a8296"
+                text: {
+                    const menu = qsTr("Press %1 for the stream menu").arg(Chiaki.controllers.length ? Chiaki.settings.stringForStreamMenuShortcut() : "Ctrl+O");
+                    let lines = [];
+                    if (Chiaki.settings.frameGenEnabled)
+                        lines.push(qsTr("Frame generation on, 30 → 60 fps"));
+                    if (Chiaki.settings.audioVideoDisabled == 0x01)
+                        lines.push(qsTr("Audio is off in Settings"));
+                    lines.push(menu);
+                    if (Chiaki.settings.dpadTouchEnabled)
+                        lines.push(qsTr("Press %1 to switch the D-pad between buttons and touch").arg(Chiaki.settings.stringForDpadShortcut()));
+                    return lines.join("\n");
+                }
             }
 
             Label {
@@ -1303,51 +1346,4 @@ Item {
         }
     }
 
-    // Frame generation stepped down to a lighter quality because the GPU could not keep up.
-    Rectangle {
-        id: fgQualityToast
-        property string levelName: ""
-        anchors { top: parent.top; horizontalCenter: parent.horizontalCenter; topMargin: 24 }
-        width: fgToastRow.implicitWidth + 32
-        height: 44
-        radius: 12
-        color: Qt.rgba(11 / 255, 13 / 255, 20 / 255, 0.9)
-        border.width: 1
-        border.color: Qt.rgba(238 / 255, 240 / 255, 245 / 255, 0.10)
-        opacity: 0
-        visible: opacity > 0
-        z: 100
-        Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-        Row {
-            id: fgToastRow
-            anchors.centerIn: parent
-            spacing: 10
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: 8; height: 8; radius: 4
-                color: "#6ea8ff"
-            }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: qsTr("Frame generation switched to %1 to keep the stream smooth").arg(fgQualityToast.levelName)
-                font.family: "Geist"
-                font.pixelSize: 14
-                color: "#eef0f5"
-            }
-        }
-        Timer {
-            id: fgToastTimer
-            interval: 5000
-            onTriggered: fgQualityToast.opacity = 0
-        }
-    }
-
-    Connections {
-        target: Chiaki.window
-        function onFrameGenQualityLowered(quality) {
-            fgQualityToast.levelName = quality === 1 ? qsTr("Balanced") : qsTr("Fast");
-            fgQualityToast.opacity = 1;
-            fgToastTimer.restart();
-        }
-    }
 }

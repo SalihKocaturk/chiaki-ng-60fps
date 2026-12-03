@@ -1467,6 +1467,19 @@ FrameInterpolator::StageStat stageStat(std::vector<float> *const *parts, int npa
 }
 } // namespace
 
+void FrameInterpolator::setQuality(int q)
+{
+    q = qBound(0, q, 2);
+    if (q == quality)
+        return;
+    quality = q;
+    destroyResources();
+    has_prev_luma = false;
+    for (auto &v : timer_ms)
+        v.clear();
+    of_ms.clear();
+}
+
 FrameInterpolator::GpuStats FrameInterpolator::takeGpuStats()
 {
     pollTimers();
