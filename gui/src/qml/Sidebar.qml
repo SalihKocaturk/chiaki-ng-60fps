@@ -75,44 +75,27 @@ Rectangle {
         property bool current: false
         property bool sub: false
         property bool deep: false
-        property bool parentOnly: false   // parent of the selected sub row: bright text, no surface
         focusPolicy: Qt.NoFocus
         implicitHeight: sub ? 32 : 36
         Layout.fillWidth: true
         scale: pressed ? 0.98 : 1.0
         Behavior on scale { NumberAnimation { duration: nav.pressed ? 90 : 160; easing.type: Easing.OutCubic } }
         background: Rectangle {
-            // sub rows start right of the tree guide, so the guide stays visible
-            x: nav.sub ? 28 : 0
-            width: nav.width - x
-            height: nav.height
             radius: 8
-            color: nav.current && !nav.parentOnly ? sidebar.inkRaised : (nav.hovered ? sidebar.inkCard : "transparent")
+            color: nav.current ? sidebar.inkRaised : (nav.hovered ? sidebar.inkCard : "transparent")
             Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
             Rectangle {
-                visible: nav.current && !nav.parentOnly
+                visible: nav.current
                 anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 6; rightMargin: 6 }
                 height: 1
                 color: Qt.rgba(1, 1, 1, 0.06)
             }
-        }
-        // Tree guide for sub rows, centred under the parent's icon; the selected row's piece is bright
-        Rectangle {
-            visible: nav.sub
-            x: 17.5
-            y: 0
-            width: 1
-            height: nav.height + 2
-            color: Qt.rgba(238 / 255, 240 / 255, 245 / 255, 0.10)
-        }
-        Rectangle {
-            visible: nav.sub && nav.current
-            x: 17
-            anchors.verticalCenter: parent.verticalCenter
-            width: 2
-            height: nav.height - 12
-            radius: 1
-            color: sidebar.textPrimary
+            Rectangle {
+                visible: nav.current && nav.sub
+                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                width: 2; height: 14; radius: 1
+                color: sidebar.accent
+            }
         }
         contentItem: Row {
             leftPadding: nav.deep ? 52 : (nav.sub ? 36 : 10)
@@ -208,7 +191,6 @@ Rectangle {
                     text: qsTr("Settings")
                     iconName: "sliders"
                     current: sidebar.inSettings
-                    parentOnly: true
                     onClicked: sidebar.openSettings()
                 }
                 Repeater {
