@@ -42,7 +42,7 @@ Recommended settings on a Mac (*Settings → Video*): turn **VSync on** and set 
 - Vulkan renderer, *Direct Mapping* frame delivery (the default).
 - **Windows:** NVIDIA RTX 20 series or newer uses the GPU's optical flow engine (`VK_NV_optical_flow`). Other GPUs use a compute shader optical flow instead.
 - **macOS:** Apple Silicon (M1 or newer). Frames are decoded with VideoToolbox and the compute shader optical flow runs through MoltenVK. Expect more artifacts on fast motion than with the NVIDIA engine.
-- Set the stream to **30 fps** in the PS5 settings of the app.
+- No fps setting needed: with frame generation on, the app asks the PS5 for **30 fps** whatever the fps setting says, and the fps box shows *30 fps (Frame Generation → 60)*. Your saved setting comes back when frame generation is off.
 
 Tested on an RTX 4060 Laptop GPU, 1080p30, 240 Hz display, playing Grand Theft Auto VI.
 
