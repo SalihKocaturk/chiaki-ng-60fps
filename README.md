@@ -35,7 +35,7 @@ Open the DMG and drag `chiaki-ng.app` to Applications. The app is not signed or 
 xattr -cr /Applications/chiaki-ng.app
 ```
 
-Recommended settings on a Mac (*Settings → Video*): turn **VSync on** and set the frame generation **Quality** to **Fast**. Without VSync, macOS shows the 60 fps output with uneven frame spacing (judder). Measured on an M4 Mac mini at 1080p: about 60 fps output, 0.1% of frames lost on the Mac side, and about 35 ms from decoded frame to screen.
+Recommended settings on a Mac (*Settings → Video*): turn **VSync on** and set the frame generation **Quality** to **Fast**. Without VSync, macOS shows the 60 fps output with uneven frame spacing (judder). Measured on an M4 Mac mini at 1080p30 over Wi-Fi, on a 60 Hz display (16- and 33-minute sessions): about 59 fps output, 1.3–1.5% of 60 fps display slots without a new frame (mostly Wi-Fi packet loss), and a median of about 36–41 ms from decoded frame to screen. On a 120 Hz display fewer slots are missed (about 0.6%) for a few ms more latency (about 39–42 ms); *Display Refresh Rate* in *Settings → Video* picks between them.
 
 ## Requirements
 
