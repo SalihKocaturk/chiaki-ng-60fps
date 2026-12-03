@@ -46,6 +46,10 @@ public:
     const struct pl_frame *midFrame() const { return &mid; }
     // 0 high / 1 balanced / 2 fast, as passed to create()
     int qualityLevel() const { return quality; }
+    // Change quality in place: the flow resources are rebuilt on the next frame,
+    // and the GPU timers stay (a new instance's timers reported nothing on MoltenVK).
+    // Call only while no generated frame is on screen.
+    void setQuality(int q);
 
     // Counters for logging / stats.
     uint64_t producedFrames() const { return produced; }

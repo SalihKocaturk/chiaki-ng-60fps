@@ -319,6 +319,57 @@ private:
     QLabel *fgGeneratedValue = nullptr;
 };
 
+// A short notice at the top of the stream window. It is a separate top-level
+// widget like StatsOverlayWidget, because QML is not drawn over the video
+// while frame generation presents frames directly.
+class NoticeOverlayWidget : public QWidget
+{
+public:
+    explicit NoticeOverlayWidget(QWindow *owner)
+        : QWidget(nullptr)
+        , owner(owner)
+    {
+        setWindowFlags(Qt::ToolTip | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::WindowDoesNotAcceptFocus | Qt::WindowTransparentForInput);
+        setAttribute(Qt::WA_TranslucentBackground);
+        setAttribute(Qt::WA_ShowWithoutActivating);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setFocusPolicy(Qt::NoFocus);
+        auto *layout = new QHBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        label = new QLabel(this);
+        label->setObjectName(QStringLiteral("notice"));
+        label->setStyleSheet(QStringLiteral(
+            "#notice { background: rgba(11, 13, 20, 230); color: #eef0f5;"
+            " border: 1px solid rgba(238, 240, 245, 26); border-radius: 12px; padding: 12px 18px; }"));
+        QFont f(QStringLiteral("Geist"));
+        f.setPixelSize(14);
+        label->setFont(f);
+        layout->addWidget(label);
+        hide_timer.setSingleShot(true);
+        QObject::connect(&hide_timer, &QTimer::timeout, this, &QWidget::hide);
+    }
+
+    void showNotice(const QString &text, int ms = 5000)
+    {
+        if (!owner)
+            return;
+        label->setText(QStringLiteral("<span style=\"color:#6ea8ff\">\u25CF</span>&nbsp;&nbsp;") + text.toHtmlEscaped());
+        adjustSize();
+        const QRect g = owner->geometry();
+        move(g.x() + (g.width() - width()) / 2, g.y() + 24);
+        if (QWindow *w = windowHandle())
+            w->setTransientParent(owner);
+        show();
+        raise();
+        hide_timer.start(ms);
+    }
+
+private:
+    QWindow *owner = nullptr;
+    QLabel *label = nullptr;
+    QTimer hide_timer;
+};
+
 class DeferredPresentPacerThread final : public QThread
 {
 public:
@@ -2594,6 +2645,11 @@ QmlMainWindow::~QmlMainWindow()
         stats_overlay_widget->hide();
         delete stats_overlay_widget;
         stats_overlay_widget = nullptr;
+    }
+    if (notice_overlay_widget) {
+        notice_overlay_widget->hide();
+        delete notice_overlay_widget;
+        notice_overlay_widget = nullptr;
     }
 
     drainRenderThread();
@@ -5270,6 +5326,13 @@ renderer_backend_ready:
 #endif
     backend = new QmlBackend(settings, this);
     stats_overlay_widget = new StatsOverlayWidget(this, backend);
+    notice_overlay_widget = new NoticeOverlayWidget(this);
+    connect(this, &QmlMainWindow::frameGenQualityLowered, this, [this](int q) {
+        if (notice_overlay_widget)
+            notice_overlay_widget->showNotice(q == 1
+                ? tr("Frame generation switched to Balanced to keep the stream smooth")
+                : tr("Frame generation switched to Fast to keep the stream smooth"));
+    });
     connect(backend, &QmlBackend::sessionChanged, this, [this, exit_app_on_stream_exit](StreamSession *s) {
         const bool preserve_startup_warmup = s && startup_warmup_preserve_next_session_change;
         startup_warmup_preserve_next_session_change = false;
@@ -7506,13 +7569,12 @@ void QmlMainWindow::render()
             fg_quality_pending = -1;
             if (pl_gpu gpu = placeboGpu())
                 pl_gpu_finish(gpu);
-            if (FrameInterpolator *lighter = FrameInterpolator::create(placebo_log, placebo_vulkan, q)) {
-                delete frame_interp;
-                frame_interp = lighter;
-                fg_skip_next_window = true;
-                qCInfo(chiakiGui) << "[framegen] GPU could not keep up, quality lowered to" << q;
-                QMetaObject::invokeMethod(this, [this, q]() { emit frameGenQualityLowered(q); }, Qt::QueuedConnection);
-            }
+            frame_interp->setQuality(q);
+            fg_skip_next_window = true;
+            // The lead floor follows measured GPU time; start over at the lighter level.
+            fg_lead_floor_us = 0;
+            qCInfo(chiakiGui) << "[framegen] GPU could not keep up, quality lowered to" << q;
+            QMetaObject::invokeMethod(this, [this, q]() { emit frameGenQualityLowered(q); }, Qt::QueuedConnection);
         }
         if (frame_interp && (fg_shown.num_planes > 0 || !fg_queue.empty() || fg_has_pending_real)) {
             fg_active = true;
