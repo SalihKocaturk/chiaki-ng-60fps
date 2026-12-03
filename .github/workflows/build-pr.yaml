@@ -13,7 +13,9 @@ jobs:
       CXX: clang-cl.exe
       VULKAN_SDK: C:\VulkanSDK\
       triplet: x64-windows
-      vcpkg_baseline: 42bb0d9e8d4cf33485afb9ee2229150f79f61a1f
+      # Upstream's 42bb0d9 is too old: its pinned msys2 pkgconf archive is gone (404).
+      # The local RTX build used a current vcpkg as well.
+      vcpkg_baseline: 693ddcaf46f18fa9db0ace1ff4a1b764630fc626
       dep_folder: deps
       libplacebo_tag: v7.387.0
       sdl2_compat_tag: 2.32.74
