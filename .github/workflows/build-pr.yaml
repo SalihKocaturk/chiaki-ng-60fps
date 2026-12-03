@@ -17,6 +17,10 @@ jobs:
       dep_folder: deps
       libplacebo_tag: v7.387.0
       sdl2_compat_tag: 2.32.74
+      # The runner's CMake 4 refuses old cmake_minimum_required (< 3.5) in ports of
+      # this vcpkg baseline (json-c). Let them configure, and pass it into vcpkg builds.
+      CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+      VCPKG_KEEP_ENV_VARS: CMAKE_POLICY_VERSION_MINIMUM
 
     defaults:
       run:
