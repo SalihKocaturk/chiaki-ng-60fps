@@ -1976,7 +1976,7 @@ Buffer: keep 0 ms. Raise it to 4–8 ms only if motion stutters on an unstable c
 
                         Label {
                             Layout.alignment: Qt.AlignRight
-                            text: qsTr("(Unchecked)")
+                            text: qsTr("(Checked)")
                         }
 
                         Label {
