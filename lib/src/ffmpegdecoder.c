@@ -4,6 +4,7 @@
 #include <libavcodec/avcodec.h>
 #include <libavutil/pixdesc.h>
 #include <math.h>
+#include <string.h>
 
 static enum AVCodecID chiaki_codec_av_codec_id(ChiakiCodec codec)
 {
@@ -38,6 +39,10 @@ CHIAKI_EXPORT ChiakiErrorCode chiaki_ffmpeg_decoder_init(ChiakiFfmpegDecoder *de
 	decoder->frame_available_cb_user = frame_available_cb_user;
 	decoder->hdr_enabled = codec == CHIAKI_CODEC_H265_HDR;
 	decoder->frames_lost = 0;
+	memset(decoder->dec_ring_us, 0, sizeof(decoder->dec_ring_us));
+	decoder->dec_ring_pos = decoder->dec_lat_n = decoder->dec_gap_big = 0;
+	decoder->dec_last_log_us = decoder->dec_last_sample_us = 0;
+	decoder->dec_gap_max_ms = 0.0;
 	decoder->frame_recovered = false;
 	decoder->synthetic_packet_pts = 0;
 	decoder->synthetic_framerate = (AVRational){max_fps > 0 ? (int)max_fps : 60, 1};
@@ -196,6 +201,21 @@ CHIAKI_EXPORT bool chiaki_ffmpeg_decoder_video_sample_cb(uint8_t *buf, size_t bu
 #if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(59, 8, 100)
 	packet->time_base = decoder->synthetic_time_base;
 #endif
+	{
+		const uint64_t now_us = chiaki_time_now_monotonic_us();
+		decoder->dec_ring_pts[decoder->dec_ring_pos] = packet->pts;
+		decoder->dec_ring_us[decoder->dec_ring_pos] = now_us;
+		decoder->dec_ring_pos = (decoder->dec_ring_pos + 1) % CHIAKI_FFMPEG_DEC_RING;
+		if(decoder->dec_last_sample_us)
+		{
+			const double gap = (now_us - decoder->dec_last_sample_us) / 1000.0;
+			if(gap > decoder->dec_gap_max_ms)
+				decoder->dec_gap_max_ms = gap;
+			if(gap > 50.0)
+				decoder->dec_gap_big++;
+		}
+		decoder->dec_last_sample_us = now_us;
+	}
 	decoder->synthetic_packet_pts += synthetic_duration_pts;
 	int r;
 send_packet:
@@ -288,6 +308,41 @@ CHIAKI_EXPORT ChiakiFfmpegFrame chiaki_ffmpeg_decoder_pull_frame(ChiakiFfmpegDec
 
 	ChiakiFfmpegFrame frame_plus_stats = {};
 	frame_plus_stats.frame = frame;
+	if(frame)
+	{
+		const uint64_t now_us = chiaki_time_now_monotonic_us();
+		chiaki_mutex_lock(&decoder->mutex);
+		for(int i = 0; i < CHIAKI_FFMPEG_DEC_RING; i++)
+			if(decoder->dec_ring_us[i] && decoder->dec_ring_pts[i] == frame->pts)
+			{
+				if(decoder->dec_lat_n < 1024)
+					decoder->dec_lat_ms[decoder->dec_lat_n++] = (float)((now_us - decoder->dec_ring_us[i]) / 1000.0);
+				decoder->dec_ring_us[i] = 0;
+				break;
+			}
+		if(!decoder->dec_last_log_us)
+			decoder->dec_last_log_us = now_us;
+		else if(now_us - decoder->dec_last_log_us >= 10000000 && decoder->dec_lat_n > 0)
+		{
+			// p50 / p99 / max by sorting a copy (diagnostics, once per 10 s)
+			float v[1024];
+			const int n = decoder->dec_lat_n;
+			memcpy(v, decoder->dec_lat_ms, sizeof(float) * n);
+			for(int i = 1; i < n; i++)
+			{
+				float x = v[i]; int j = i - 1;
+				while(j >= 0 && v[j] > x) { v[j + 1] = v[j]; j--; }
+				v[j + 1] = x;
+			}
+			CHIAKI_LOGI(decoder->log, "[decoder] n=%d decode_ms p50=%.2f p99=%.2f max=%.2f in_gap_max_ms=%.1f in_gaps_over_50ms=%d",
+				n, v[n / 2], v[(int)(n * 0.99)], v[n - 1], decoder->dec_gap_max_ms, decoder->dec_gap_big);
+			decoder->dec_lat_n = 0;
+			decoder->dec_gap_max_ms = 0.0;
+			decoder->dec_gap_big = 0;
+			decoder->dec_last_log_us = now_us;
+		}
+		chiaki_mutex_unlock(&decoder->mutex);
+	}
 	frame_plus_stats.recovered = recovered;
 	if(frame)
 	{

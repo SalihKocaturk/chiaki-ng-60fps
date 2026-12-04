@@ -68,7 +68,24 @@ This note is for the next Claude Code session on the Windows laptop. Delete it b
 - Plan, in order:
   1. Decode with d3d11va on AMD/Intel and import the frames into Vulkan for FG (FFmpeg d3d11 -> Vulkan mapping or a copy). This is likely the biggest win, for both latency and jitter.
   2. Give the video decode queue a higher Vulkan queue priority than FG compute.
-  3. Measure with gaptest.ps1 plus a decode-latency stat (packet in -> frame out). The removed `[decoder]` instrumentation in the `windows-vblank-pacing` history is a template.
+  3. Measure with gaptest.ps1 plus a decode-latency stat (packet in -> frame out). Decode-latency instrumentation now exists (uncommitted at first, see below).
+
+## Root cause of the 780M late frames (Dec 4, measured, supersedes the plan above)
+- Added `[decoder]` stats: packet in -> frame out, plus the time between packets arriving. Committed on this branch.
+- 780M, FG High, 7 min run (17:33):
+  - Decode p50 0.34 ms, p99 1-3 ms. **The decoder is not the cause; the d3d11va import is not needed.**
+  - Late frames match exactly the windows where packets reached the decoder with 90-140 ms holes (about 1.2 per 10 s). Pings to the PS5 were clean the whole time.
+  - Hitches averaged 3.3 per 10 s, close to the RTX. FG High works fine on the 780M.
+- Tried: receive thread in MMCSS "Games" at time-critical priority.
+  - The holes did not shrink (1.7 per 10 s).
+  - Render wake-ups got late after about 70 s, with 60-119 hitches per 10 s.
+  - Reverted. The holes are not caused by thread scheduling.
+- Conclusion: the holes come from upstream (the PS5's sending or the network path; the Mac sees them too, more rarely). The client cannot prevent them.
+- **Next real improvement:** smooth playback through a 90-140 ms input hole instead of a hard jump. Options:
+  - Hold the last generated frame.
+  - Extrapolate with the flow.
+  - Show the burst's frames at a slightly faster rate to catch up.
+  - This helps RTX and AMD alike.
 
 ## Next task: AMD / Intel
 FG already has a compute-shader optical flow path for GPUs without `VK_NV_optical_flow`; macOS uses it. On Windows it was never measured. Steps:
