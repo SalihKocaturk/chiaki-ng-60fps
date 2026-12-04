@@ -530,6 +530,8 @@ class Settings : public QObject
 		void SetFrameGenBufferMs(int ms) { settings.setValue("settings/framegen_buffer_ms", qBound(0, ms, 50)); }
 		// Optical flow quality: 0 = high (slow), 1 = balanced (medium), 2 = fast.
 		int GetFrameGenQuality() const { return qBound(0, settings.value("settings/framegen_quality", 0).toInt(), 2); }
+		// false until the user (or the automatic step-down) picks a quality
+		bool HasFrameGenQuality() const { return settings.contains("settings/framegen_quality"); }
 		void SetFrameGenQuality(int quality) { settings.setValue("settings/framegen_quality", qBound(0, quality, 2)); }
 		// macOS display refresh while streaming with frame generation: 0 = automatic
 		// (120 Hz when the display has it, else 60 Hz), 60 or 120.

@@ -5354,6 +5354,8 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
                         break;
                     }
                 }
+                if (!vulkan_params.device)
+                    qCInfo(chiakiGui) << "Frame generation: no optical flow engine; libplacebo picks the GPU (discrete first), compute optical flow";
             }
         }
 #endif
@@ -5419,6 +5421,18 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
         if (framegen_requested) {
             frame_interp = FrameInterpolator::create(placebo_log, placebo_vulkan, settings->GetFrameGenQuality());
             fg_buffer_us = settings->GetFrameGenBufferMs() * 1000;
+#ifdef Q_OS_WIN
+            // Default quality by GPU while the user has not picked one: the RTX
+            // optical flow engine runs High in ~6 ms; the compute flow on other
+            // GPUs costs more (Radeon 780M at High: 12 ms), so an integrated GPU
+            // starts at Fast and a discrete one at Balanced. macOS unchanged.
+            if (frame_interp && frame_interp->usesComputeFlow() && !settings->HasFrameGenQuality()) {
+                const bool integrated = vk_device_props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+                frame_interp->setQuality(integrated ? 2 : 1);
+                qCInfo(chiakiGui) << "Frame generation: compute optical flow on" << vk_device_props.deviceName
+                                  << (integrated ? "(integrated), default quality Fast" : "(discrete), default quality Balanced");
+            }
+#endif
             fg_mid_count = settings->GetFrameGenMultiplier() == 4 ? 3 : 1;
             if (frame_interp) {
                 frame_interp->setMidCount(fg_mid_count);
