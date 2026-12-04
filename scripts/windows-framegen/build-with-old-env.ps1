@@ -1,8 +1,9 @@
 param([ValidateSet('configure','build','deploy')][string]$Step)
-$old = 'C:\Users\kocat\Documents\chakai_60fps'
+# Old local toolchain root (Qt, deps, vcpkg, venv); override with FRAMELACE_OLD_ROOT.
+$old = if ($env:FRAMELACE_OLD_ROOT) { $env:FRAMELACE_OLD_ROOT } else { "$env:USERPROFILE\Documents\chakai_60fps" }
 . "$old\tools\devenv.ps1"
 Remove-Item Env:VCPKG_ROOT -ErrorAction SilentlyContinue
-$src = 'C:\Users\kocat\Desktop\framelace'
+$src = (Resolve-Path "$PSScriptRoot\..\..").Path
 $vi  = "$env:VCPKG_INSTALLED_DIR\x64-windows"
 $py  = "$old\tools\venv\Scripts\python.exe"
 $logdir = $env:TEMP

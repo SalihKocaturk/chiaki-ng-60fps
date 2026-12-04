@@ -1,14 +1,16 @@
+# Needs FRAMELACE_PS5_IP (the console's LAN address) for the ping log.
+if (-not $env:FRAMELACE_PS5_IP) { throw 'Set FRAMELACE_PS5_IP to the PS5 address' }
 # Starts the local build, pings the PS5 every 100 ms while it streams, then summarizes.
 $env:QT_FORCE_STDERR_LOGGING = '1'
 $logdir = "$env:APPDATA\Chiaki\Chiaki\log"
 $before = (Get-ChildItem "$logdir\chiaki_session_*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 1).Name
-$proc = Start-Process 'C:\Users\kocat\Desktop\framelace\chiaki-ng-Win\chiaki.exe' -RedirectStandardError "$env:TEMP\fl-new3.log" -PassThru
+$proc = Start-Process "$PSScriptRoot\..\..\..\chiaki-ng-Win\chiaki.exe" -RedirectStandardError "$env:TEMP\fl-new3.log" -PassThru
 $ping = New-Object System.Net.NetworkInformation.Ping
 $ok = 0; $to = 0; $slow = 0; $tl = @()
 $end = (Get-Date).AddSeconds(150)
 while ((Get-Date) -lt $end -and -not $proc.HasExited) {
     $t0 = Get-Date
-    $r = $ping.Send('192.168.1.215', 200)
+    $r = $ping.Send($env:FRAMELACE_PS5_IP, 200)
     if ($r.Status -eq 'Success') { $ok++; if ($r.RoundtripTime -gt 30) { $slow++ } } else { $to++; $tl += (Get-Date -Format 'HH:mm:ss.f') }
     $d = 100 - ((Get-Date) - $t0).TotalMilliseconds
     if ($d -gt 0) { Start-Sleep -Milliseconds $d }

@@ -195,6 +195,7 @@ signals:
     void frameGenStatsChanged();
     // Frame generation could not keep up and switched to a lighter quality (0 high / 1 balanced / 2 fast).
     void frameGenQualityLowered(int quality);
+    void frameGenQualityDefaulted(int quality); // default picked for this GPU (saved, no notice)
 
 private:
     // Automatic quality step-down (render thread): slow 10 s windows in a row, the level to switch to,

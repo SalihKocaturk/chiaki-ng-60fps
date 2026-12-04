@@ -316,6 +316,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(settings_qml, &QmlSettings::audioVolumeChanged, this, &QmlBackend::updateAudioVolume);
     // Remember an automatic frame generation step-down, so the next stream starts there too.
     connect(window, &QmlMainWindow::frameGenQualityLowered, settings_qml, &QmlSettings::setFrameGenQuality);
+    connect(window, &QmlMainWindow::frameGenQualityDefaulted, settings_qml, &QmlSettings::setFrameGenQuality);
     connect(settings_qml, &QmlSettings::placeboChanged, window, &QmlMainWindow::updatePlacebo);
         connect(settings_qml,
             &QmlSettings::vSyncEnabledChanged,

@@ -5428,7 +5428,11 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
             // starts at Fast and a discrete one at Balanced. macOS unchanged.
             if (frame_interp && frame_interp->usesComputeFlow() && !settings->HasFrameGenQuality()) {
                 const bool integrated = vk_device_props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
-                frame_interp->setQuality(integrated ? 2 : 1);
+                const int q = integrated ? 2 : 1;
+                frame_interp->setQuality(q);
+                // Save it so Settings shows the level in use (queued: the backend
+                // that stores it is connected after this runs).
+                QMetaObject::invokeMethod(this, [this, q]() { emit frameGenQualityDefaulted(q); }, Qt::QueuedConnection);
                 qCInfo(chiakiGui) << "Frame generation: compute optical flow on" << vk_device_props.deviceName
                                   << (integrated ? "(integrated), default quality Fast" : "(discrete), default quality Balanced");
             }

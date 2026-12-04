@@ -13,7 +13,7 @@ This note is for the next Claude Code session on the Windows laptop. Delete it b
 ## Machine and settings
 - Lenovo 82Y4 with an RTX 4060 Laptop GPU and a Radeon 780M (integrated).
   - Panel: 2560x1600, offers only 60 Hz and 240 Hz.
-  - Network: MediaTek RZ616 Wi-Fi. The PS5 is wired, at 192.168.1.215.
+  - Network: MediaTek RZ616 Wi-Fi. The PS5 is wired (its LAN address goes in `FRAMELACE_PS5_IP` for the test scripts).
 - Settings live in the registry under `HKCU\Software\Chiaki\Chiaki-saadsad\settings`. Never print the PSN token values.
 - Current values: `framegen_multiplier=4`, `framegen_quality=0` (High), `vsync=true`, `bitrate_local_ps5=70000`, `fps_local_ps5=30`, `render_backend=vulkan`.
 - Logs are in `%APPDATA%\Chiaki\Chiaki\log\`.
@@ -22,7 +22,7 @@ This note is for the next Claude Code session on the Windows laptop. Delete it b
 - Installed app: `%LOCALAPPDATA%\Programs\chiaki-ng-60fps\chiaki.exe`. Close it before you start a test build; two instances clash.
 
 ## Building locally (no Qt download needed)
-- The old toolchain is in `C:\Users\kocat\Documents\chakai_60fps`:
+- The old toolchain is in `%USERPROFILE%\Documents\chakai_60fps` (override with `FRAMELACE_OLD_ROOT`):
   - Qt 6.12.1 in `tools\Qt`, deps with a `shaderc.pc` in `chiaki-ng\deps`, plus vcpkg and a venv.
   - VS 2026 Insiders with clang-cl, and `C:\VulkanSDK`.
 - `scripts/windows-framegen/build-with-old-env.ps1 configure|build|deploy` builds this checkout with that toolchain.
