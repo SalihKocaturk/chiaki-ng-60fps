@@ -116,6 +116,16 @@ This note is for the next Claude Code session on the Windows laptop. Delete it b
 - Input holes are still 1.44 per 10 s in Hybrid mode. They are not caused by the cross-adapter copy.
 - Next: a longer run (5+ minutes) to compare hitches against the baseline's 3.3, and a long FG-off run for the holes.
 
+## Hybrid mode, 6 min run (Dec 4, 19:11): catch-up confirmed, owner says it felt good
+- 780M, FG High, 2x: 3.9 hitches per 10 s, latency 42.3 ms, lead 14.7 ms.
+- **4 resyncs in 6 minutes**, against 41 in 7 minutes for the 17:33 baseline. Catch-up triggered 0.5 times per 10 s.
+- Input holes: 1.27 per 10 s, the same as before. Catch-up handles them without the second hitch.
+- Remaining before an AMD/Intel release:
+  1. Default FG quality by GPU type (see the owner's decision above).
+  2. When no GPU has optical flow, pick the strongest GPU.
+  3. Wording: installer text and release notes ("NVIDIA RTX 20 series or newer").
+  4. If possible, a test on an Intel GPU.
+
 ## Next task: AMD / Intel
 FG already has a compute-shader optical flow path for GPUs without `VK_NV_optical_flow`; macOS uses it. On Windows it was never measured. Steps:
 1. **Run on the 780M.**
