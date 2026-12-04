@@ -29,20 +29,29 @@ This file is for a Claude Code session on the Windows RTX laptop. Delete it befo
 - `[fgmeasure]` now ends with `renderer=` and `gpu="..."`.
 - CI publishes it as pre-release `windows-test-2` if the build passes. It is **not verified** on this laptop.
 
-## Suggested steps
-1. Find the Vulkan fallback reason:
-   - Run the app from a terminal with `--opengl` unset. The startup log goes to stderr, not the session log.
-   - Or set Renderer Backend back to Vulkan in Settings and restart.
-   - Note that `VulkanStartupPending` makes one Vulkan crash switch the app to OpenGL permanently (`qmlmainwindow.cpp`, around `GetVulkanStartupPending`).
-2. Compare the CI build with the old local build. Differences:
-   - libplacebo tag `v7.387.0`.
-   - vcpkg baseline `693ddcaf`.
-   - streetpea FFmpeg n9.0 gpl-shared.
-   - `shaderc_shared.dll` from the Vulkan SDK.
-   - The DLL set copied by the deploy step.
+## Steps (do these yourself; the owner does not want to collect logs or reasons by hand)
+1. **Find the fallback reason without asking the owner.**
+   - The installed app is `C:\Program Files\Framelace\chiaki.exe`.
+   - Settings are in the registry under `HKCU\Software\Chiaki\Chiaki` (QSettings native format). Profiles may use their own subkey.
+   - Read `settings/render_backend` and the Vulkan startup-pending flag with `reg query` or PowerShell.
+   - Check first: the installer also creates a **"Framelace (OpenGL)"** shortcut that runs `chiaki.exe --opengl`, which sets OpenGL **permanently** (`main.cpp`). If that shortcut was used, that alone explains the fallback.
+   - Set `settings/render_backend` back to `vulkan`, clear the pending flag, then start the app with stderr captured:
+     ```
+     Start-Process "C:\Program Files\Framelace\chiaki.exe" -RedirectStandardError $env:TEMP\fl-start.log
+     ```
+     Set `QT_FORCE_STDERR_LOGGING=1` first. Then read `fl-start.log` for "Vulkan renderer initialization failed, falling back to OpenGL: <reason>" and for the libplacebo device lines.
+   - Also note that `VulkanStartupPending` turns a single crash during Vulkan startup into a permanent OpenGL setting (`qmlmainwindow.cpp`, around `GetVulkanStartupPending`).
+   - Better fix while you are there: write the fallback reason and the chosen GPU into the session log too, so this never needs manual digging again.
+2. **Compare the CI build with the old local build.** Differences:
+   - libplacebo tag `v7.387.0`
+   - vcpkg baseline `693ddcaf`
+   - streetpea FFmpeg n9.0 gpl-shared
+   - `shaderc_shared.dll` from the Vulkan SDK
+   - the DLL set copied by the deploy step
 
-   Check the DLLs next to the installed exe, including any stray `vulkan-1.dll`. The loader should come from the driver.
-3. Build locally with `build.ps1` from this branch. Check that it runs FG on the RTX (`gpu="NVIDIA ..."`, `fg=on`), then make CI match whatever differs.
+   Check the DLLs next to the installed exe, including any stray `vulkan-1.dll`; the loader should come from the driver.
+3. **Build locally** with `build.ps1` from this branch. Confirm FG runs on the RTX: `gpu="NVIDIA ..."` and `fg=on`. Run a stream of a few minutes for stability (hitches/lost in `[fgmeasure]`). Then make CI match whatever differs.
+4. **Report to the owner** in a few lines. Open or update a PR. Do not merge.
 
 ## Rules from the owner
 - Never push to `framegen` directly; use branches and PRs. Merge or release only with the owner's explicit OK.
