@@ -1127,6 +1127,36 @@ Buffer: keep 0 ms. Raise it to 4–8 ms only if motion stutters on an unstable c
 
                     Label {
                         Layout.alignment: Qt.AlignRight
+                        visible: Qt.platform.os === "windows"
+                        text: qsTr("Frame Generation Output:")
+                    }
+
+                    C.ComboBox {
+                        readonly property var values: [2, 4]
+                        Layout.preferredWidth: 400
+                        visible: Qt.platform.os === "windows"
+                        enabled: frameGenCheck.enabled && Chiaki.settings.frameGenEnabled
+                        model: [qsTr("60 fps (2x)"), qsTr("120 fps (4x, needs a 120 or 240 Hz display)")]
+                        currentIndex: Math.max(0, values.indexOf(Chiaki.settings.frameGenMultiplier))
+                        ToolTip.visible: hovered
+                        ToolTip.text: qsTr("4x shows three generated frames between two stream frames (30 to 120 fps). Turn VSync on for even pacing. Restarts the application.")
+                        onActivated: (index) => {
+                            if (values[index] === Chiaki.settings.frameGenMultiplier)
+                                return;
+                            Chiaki.settings.frameGenMultiplier = values[index];
+                            if (Chiaki.settings.restartApplication())
+                                Qt.quit();
+                        }
+                    }
+
+                    Label {
+                        Layout.alignment: Qt.AlignRight
+                        visible: Qt.platform.os === "windows"
+                        text: qsTr("(60 fps)")
+                    }
+
+                    Label {
+                        Layout.alignment: Qt.AlignRight
                         visible: Qt.platform.os === "osx"
                         text: qsTr("Display Refresh Rate:")
                     }

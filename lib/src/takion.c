@@ -52,10 +52,15 @@
 #define TAKION_INBOUND_STREAMS 0x64
 
 #define TAKION_REORDER_QUEUE_SIZE_EXP 4 // => 16 entries
-// 1024 entries: one 1080p keyframe is hundreds of packets. With 64 entries
-// a single missing packet made the queue drop already received packets (the
-// head-wait timeout below still bounds the wait for a missing packet).
+// Windows: 1024 entries. One 1080p keyframe is hundreds of packets; with 64
+// entries a single missing packet made the queue drop already received
+// packets (the head-wait timeout below still bounds the wait for a missing
+// packet). Other platforms keep upstream's 64.
+#ifdef _WIN32
 #define TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP 10 // => 1024 entries
+#else
+#define TAKION_AV_VIDEO_REORDER_QUEUE_SIZE_EXP 6 // => 64 entries
+#endif
 #define TAKION_AV_REORDER_TIMEOUT_US 16000 // ~1 frame at 60fps
 
 #define TAKION_POSTPONE_PACKETS_SIZE 32

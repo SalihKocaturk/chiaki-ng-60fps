@@ -55,6 +55,7 @@ class NoticeOverlayWidget;
 class BufferedPlaybackPacerThread;
 class DeferredPresentPacerThread;
 class DeferredSwapThread;
+class FgTickThread;
 
 class QmlMainWindow : public QWindow
 {
@@ -202,6 +203,7 @@ private:
     int fg_quality_pending = -1;
     bool fg_skip_next_window = false;
     friend class BufferedPlaybackPacerThread;
+    friend class FgTickThread;
     friend class DeferredPresentPacerThread;
     friend class DeferredSwapThread;
 
@@ -327,12 +329,26 @@ private:
     qint64 fg_pending_real_in_us = 0;
     qint64 fg_real_due_us = 0;
     bool fg_showing_mid = false;
+    // 4x: generated frames 2..n of the current pair still to show, when the next is due,
+    // and which generated frame is on screen (index into FrameInterpolator::midFrame)
+    int fg_mids_left = 0;
+    qint64 fg_next_mid_due_us = 0;
+    int fg_mid_index = 0;
+    int fg_mid_count = 1; // generated frames per stream frame: 1 (2x) or 3 (4x)
     qint64 fg_last_due_us = 0;
     qint64 fg_last_frame_us = 0;
     double fg_interval_ms = 33.333;
     int fg_buffer_us = 8000;
     qint64 fg_last_log_us = 0;
     qint64 fg_tick_scheduled_us = 0;
+    qint64 fg_tick_measured_us = 0;
+    qint64 fg_last_tick_late_us = 0;
+    // ms per present while frame gen runs: acquire (start_frame), render
+    // (acquire to submit), submit, swap (swap_buffers)
+    std::vector<float> fg_t_acquire_ms, fg_t_render_ms, fg_t_submit_ms, fg_t_swap_ms;
+    std::vector<float> fg_t_interp_ms, fg_t_cycle_ms; // interpolate() call, whole render() cycle
+    void fgTimePhase(std::vector<float> &v, qint64 begin_us);
+    std::vector<float> fg_tick_late_us; // ms, per [framegen] window
     quint64 fg_stat_mid = 0, fg_stat_real = 0, fg_stat_skipped = 0, fg_stat_late = 0;
     quint64 fg_stat_nomid = 0; // real frames shown without a mid frame (30 fps fallback)
     quint64 fg_stat_stream_lost = 0; // real frame slots missed before decode (PS5 / network)
@@ -381,13 +397,14 @@ private:
     quint64 meas_presents = 0;      // all presents in the window (new image or not)
     quint64 fg_presents_skipped = 0; // renders without a new image not presented (VSync)
     std::vector<float> meas_lat_ms, meas_gap_ms;
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
     void matchDisplayRate();
 #endif
     void setRefreshRate(double hz);
     bool fgProcessDue(qint64 now_us); // true when the displayed image changed
     void fgLogStats(qint64 now_us);
     void scheduleFrameGenTick(qint64 due_us); // any thread
+    void requestFgRender(); // any thread: render now, skipping the GUI thread when possible
     uint64_t ts_start = 0;
     double queue_pts_origin = -1.0;
     double newest_queued_frame_pts = -1.0;
@@ -515,6 +532,8 @@ private:
     QQuickRenderControl *quick_render = {};
     QQuickItem *quick_item = {};
     BufferedPlaybackPacerThread *buffered_pace_thread = {};
+    FgTickThread *fg_tick_thread = {}; // Windows only
+    QAtomicInteger<int> fg_direct_render_pending = 0;
     DeferredPresentPacerThread *present_pace_thread = {};
     DeferredSwapThread *deferred_swap_thread = {};
     VkFormat quick_vk_format = VK_FORMAT_UNDEFINED;
