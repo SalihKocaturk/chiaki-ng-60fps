@@ -343,6 +343,8 @@ private:
     qint64 fg_tick_scheduled_us = 0;
     qint64 fg_tick_measured_us = 0;
     qint64 fg_last_tick_late_us = 0;
+    qint64 fg_hole_until_us = 0;   // Windows: an input hole was seen; until then misses are the stream's
+    quint64 fg_stat_catch_up = 0;  // bursts after a hole skipped straight to the newest frame
     // ms per present while frame gen runs: acquire (start_frame), render
     // (acquire to submit), submit, swap (swap_buffers)
     std::vector<float> fg_t_acquire_ms, fg_t_render_ms, fg_t_submit_ms, fg_t_swap_ms;
