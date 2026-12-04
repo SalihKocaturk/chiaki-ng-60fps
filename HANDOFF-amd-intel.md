@@ -32,6 +32,14 @@ This note is for the next Claude Code session on the Windows laptop. Delete it b
 - `scripts/windows-framegen/test/streamtest.ps1` starts the build and pings the PS5 for 150 s, then summarizes the session log. The app auto-connects to the PS5.
 - `scripts/windows-framegen/test/gaptest.ps1` does the same with 10 ms pings into `%TEMP%\pings.csv`. Use it with temporary `[takion] rx_gap` logging to tell network gaps from app stalls.
 
+## First 780M result (Dec 4, ~45 s, FG High, 2x)
+- Started with `CHIAKI_VULKAN_DEVICE=AMD CHIAKI_FRAMEGEN_COMPUTE=1 CHIAKI_FG_X=2`. Result: `renderer=vulkan gpu="AMD Radeon(TM) 780M" fg=on`, decoder `vulkan`.
+  - **AMD Vulkan video decode works here, so step 2 (decoder) is not needed on this GPU.**
+- Compute flow at quality 0, 4 pyramid levels:
+  - GPU 11.7 ms; about 28.8 generated + 29.5 real fps.
+  - About 10 hitches per 10 s, latency 53 ms; the lead sat at its 26 ms cap.
+  - High is too heavy for an iGPU. Next: measure Fast and Balanced, then tune.
+
 ## Next task: AMD / Intel
 FG already has a compute-shader optical flow path for GPUs without `VK_NV_optical_flow`; macOS uses it. On Windows it was never measured. Steps:
 1. **Run on the 780M.**
