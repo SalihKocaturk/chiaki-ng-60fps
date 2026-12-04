@@ -1028,6 +1028,19 @@ void QmlSettings::setFrameGenQuality(int quality)
     emit frameGenQualityChanged();
 }
 
+int QmlSettings::frameGenMultiplier() const
+{
+    return settings->GetFrameGenMultiplier();
+}
+
+void QmlSettings::setFrameGenMultiplier(int x)
+{
+    if (x == settings->GetFrameGenMultiplier())
+        return;
+    settings->SetFrameGenMultiplier(x);
+    emit frameGenMultiplierChanged();
+}
+
 int QmlSettings::frameGenDisplayHz() const
 {
     return settings->GetFrameGenDisplayHz();

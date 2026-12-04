@@ -113,11 +113,25 @@ jobs:
           cmake --install build
 
       # The old shaderc build link is gone; the Vulkan SDK ships shaderc (headers,
-      # import library and DLL), which libplacebo already finds through the SDK paths.
+      # import library and DLL) but no shaderc.pc, and libplacebo looks for shaderc only
+      # through pkg-config. Without this file libplacebo builds with no SPIR-V compiler,
+      # every Vulkan device creation fails and the app falls back to OpenGL (no frame gen).
       - name: Setup shaderc
         run: |
-          New-Item -ItemType Directory -Force "${{ env.dep_folder }}\bin" | Out-Null
+          New-Item -ItemType Directory -Force "${{ env.dep_folder }}\bin", "${{ env.dep_folder }}\lib\pkgconfig" | Out-Null
           cp "${{ env.VULKAN_SDK }}Bin\shaderc_shared.dll" "${{ env.dep_folder }}\bin"
+          $sdk = '${{ env.VULKAN_SDK }}'.TrimEnd('\').Replace('\', '/')
+          @(
+            "prefix=$sdk"
+            'includedir=${prefix}/Include'
+            'libdir=${prefix}/Lib'
+            ''
+            'Name: shaderc'
+            'Description: shaderc from the LunarG Vulkan SDK'
+            'Version: 2025.1'
+            'Cflags: -I${includedir}'
+            'Libs: -L${libdir} -lshaderc_shared'
+          ) | Set-Content -Encoding ascii "${{ env.dep_folder }}\lib\pkgconfig\shaderc.pc"
 
       - name: Make build directory
         run: |
@@ -145,6 +159,7 @@ jobs:
           -Dc_link_args="/LIBPATH:${{ env.VULKAN_SDK }}Lib" `
           -Dcpp_link_args="/LIBPATH:${{ env.VULKAN_SDK }}Lib" `
           -Ddemos=false `
+          -Dshaderc=enabled `
           ./build
           ninja -C./build
           ninja -C./build install

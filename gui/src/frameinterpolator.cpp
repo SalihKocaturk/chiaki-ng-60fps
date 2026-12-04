@@ -6,8 +6,10 @@
 //              (or, without the engine: compute block matching on a luma pyramid,
 //              same output format, see kFlowBody)
 //   3. motion: per 4x4 block pick the best A->B motion among flow candidates (SAD test)
-//   4. mid:    per pixel pick among neighbouring block motions, sample A at x-m/2 and
-//              B at x+m/2, average -> Y and UV planes of the mid frame
+//   4. mid:    per pixel pick among neighbouring block motions, sample A at x-t*m and
+//              B at x+(1-t)*m, blend by t -> Y and UV planes of a generated frame.
+//              t = 0.5 for 2x; t = 0.25 / 0.5 / 0.75 for 4x (three frames per pair,
+//              steps 1-3 run once).
 // Sync between libplacebo and the raw Vulkan optical flow submit uses
 // pl_vulkan_hold_ex / pl_vulkan_release_ex with timeline semaphores.
 
@@ -353,18 +355,20 @@ vec4 fetch_motion(ivec2 g)
 float pixel_err(vec2 x, vec2 m, vec2 inv)
 {
     float e = 0.0;
-    e += abs(textureLod(src_a_y, (x - 0.5 * m) * inv, 0.0).r -
-             textureLod(src_b_y, (x + 0.5 * m) * inv, 0.0).r);
-    e += abs(textureLod(src_a_y, (x + vec2(1.0, 0.0) - 0.5 * m) * inv, 0.0).r -
-             textureLod(src_b_y, (x + vec2(1.0, 0.0) + 0.5 * m) * inv, 0.0).r);
-    e += abs(textureLod(src_a_y, (x + vec2(0.0, 1.0) - 0.5 * m) * inv, 0.0).r -
-             textureLod(src_b_y, (x + vec2(0.0, 1.0) + 0.5 * m) * inv, 0.0).r);
+    // fg_t: time of the generated frame between A (0) and B (1)
+    vec2 ma = fg_t * m, mb = (1.0 - fg_t) * m;
+    e += abs(textureLod(src_a_y, (x - ma) * inv, 0.0).r -
+             textureLod(src_b_y, (x + mb) * inv, 0.0).r);
+    e += abs(textureLod(src_a_y, (x + vec2(1.0, 0.0) - ma) * inv, 0.0).r -
+             textureLod(src_b_y, (x + vec2(1.0, 0.0) + mb) * inv, 0.0).r);
+    e += abs(textureLod(src_a_y, (x + vec2(0.0, 1.0) - ma) * inv, 0.0).r -
+             textureLod(src_b_y, (x + vec2(0.0, 1.0) + mb) * inv, 0.0).r);
     return e * (1.0 / 3.0);
 }
 
 // Where A and B disagree after motion compensation (wrong / unknown motion,
-// occlusion), a 50/50 blend shows two half-transparent copies. Fade towards
-// B alone there: one sharp copy instead of a ghost.
+// occlusion), a blend shows two half-transparent copies. Fade towards the
+// nearer frame alone there (B from t = 0.5 on): one sharp copy instead of a ghost.
 float ghost_guard(float err)
 {
     return smoothstep(0.03, 0.10, err);
@@ -419,10 +423,10 @@ const char *kMidYBody = R"(
     vec2 x = vec2(p) + 0.5;
     vec4 me = pick_motion(x, inv);
     vec2 m = me.xy;
-    float a = textureLod(src_a_y, (x - 0.5 * m) * inv, 0.0).r;
-    float b = textureLod(src_b_y, (x + 0.5 * m) * inv, 0.0).r;
+    float a = textureLod(src_a_y, (x - fg_t * m) * inv, 0.0).r;
+    float b = textureLod(src_b_y, (x + (1.0 - fg_t) * m) * inv, 0.0).r;
     float b0 = textureLod(src_b_y, x * inv, 0.0).r;
-    float v = mix(0.5 * (a + b), b, ghost_guard(me.z));
+    float v = mix(mix(a, b, fg_t), fg_t < 0.5 ? a : b, ghost_guard(me.z));
     imageStore(dst_y, p, vec4(mix(v, b0, fallback_weight(me))));
 )";
 
@@ -436,10 +440,10 @@ const char *kMidUVBody = R"(
     vec2 x = (vec2(p) + 0.5) * (vec2(textureSize(src_a_y, 0)) / vec2(imageSize(dst_uv)));
     vec4 me = pick_motion(x, inv);
     vec2 m = me.xy;
-    vec2 a = textureLod(src_a_uv, (x - 0.5 * m) * inv, 0.0).rg;
-    vec2 b = textureLod(src_b_uv, (x + 0.5 * m) * inv, 0.0).rg;
+    vec2 a = textureLod(src_a_uv, (x - fg_t * m) * inv, 0.0).rg;
+    vec2 b = textureLod(src_b_uv, (x + (1.0 - fg_t) * m) * inv, 0.0).rg;
     vec2 b0 = textureLod(src_b_uv, x * inv, 0.0).rg;
-    vec2 v = mix(0.5 * (a + b), b, ghost_guard(me.z));
+    vec2 v = mix(mix(a, b, fg_t), fg_t < 0.5 ? a : b, ghost_guard(me.z));
     imageStore(dst_uv, p, vec4(mix(v, b0, fallback_weight(me)), 0.0, 1.0));
 )";
 
@@ -766,8 +770,10 @@ void FrameInterpolator::destroyResources()
         stats_pending[i] = false;
     }
     stats_readable = false;
-    pl_tex_destroy(gpu, &out_planes[0]);
-    pl_tex_destroy(gpu, &out_planes[1]);
+    for (auto &op : out_planes) {
+        pl_tex_destroy(gpu, &op[0]);
+        pl_tex_destroy(gpu, &op[1]);
+    }
     width = height = grid_w = grid_h = 0;
     plane_fmt[0] = plane_fmt[1] = nullptr;
     resources_ok = false;
@@ -965,13 +971,17 @@ bool FrameInterpolator::ensureResources(const struct pl_frame *frame)
             .size = 65536, .host_readable = true));
         stats_pending[i] = false;
     }
-    for (int i = 0; i < 2; i++) {
-        pl_tex src = frame->planes[i].texture;
-        out_planes[i] = pl_tex_create(gpu, PL_TMP(pl_tex_params,
-            .w = src->params.w, .h = src->params.h, .format = src->params.format,
-            .sampleable = true, .storable = true));
-    }
-    if (!motion || !motion_smooth || !frame_stats || !out_planes[0] || !out_planes[1]) {
+    // Always room for 4x (3 generated frames), so the mode can change in place.
+    bool out_ok = true;
+    for (auto &op : out_planes)
+        for (int i = 0; i < 2; i++) {
+            pl_tex src = frame->planes[i].texture;
+            op[i] = pl_tex_create(gpu, PL_TMP(pl_tex_params,
+                .w = src->params.w, .h = src->params.h, .format = src->params.format,
+                .sampleable = true, .storable = true));
+            out_ok = out_ok && op[i];
+        }
+    if (!motion || !motion_smooth || !frame_stats || !out_ok) {
         FG_WARN << "failed to create shader textures (format "
                 << (plane_fmt[0] ? plane_fmt[0]->name : "?") << "/"
                 << (plane_fmt[1] ? plane_fmt[1]->name : "?") << ")";
@@ -1296,10 +1306,15 @@ bool FrameInterpolator::runInterpolation(const struct pl_frame *a, const struct 
         }
     }
 
-    // Pass 2/3: mid frame planes
+    // Pass 2/3: generated frame planes, once per frame time t
+    for (int k = 0; k < num_mids; k++)
     for (int plane = 0; plane < 2; plane++) {
         pl_shader sh = pl_dispatch_begin(dp);
-        pl_tex dst = out_planes[plane];
+        pl_tex dst = out_planes[k][plane];
+        const float t = float(k + 1) / float(num_mids + 1);
+        struct pl_shader_var var = {};
+        var.var = pl_var_float("fg_t");
+        var.data = &t;
         struct pl_shader_desc descs[7];
         int nd = 0;
         descs[nd++] = sampled("frame_stats", frame_stats, false);
@@ -1319,6 +1334,8 @@ bool FrameInterpolator::runInterpolation(const struct pl_frame *a, const struct 
         cs.body = plane == 0 ? kMidYBody : kMidUVBody;
         cs.descriptors = descs;
         cs.num_descriptors = nd;
+        cs.variables = &var;
+        cs.num_variables = 1;
         cs.compute = true;
         cs.compute_group_size[0] = 16;
         cs.compute_group_size[1] = 16;
@@ -1329,7 +1346,7 @@ bool FrameInterpolator::runInterpolation(const struct pl_frame *a, const struct 
         const int w = dst->params.w, h = dst->params.h;
         if (!pl_dispatch_compute(dp, PL_TMP(pl_dispatch_compute_params,
                 .shader = &sh, .dispatch_size = {(w + 15) / 16, (h + 15) / 16, 1},
-                .timer = timers[plane == 0 ? kTMidY : kTMidUV])))
+                .timer = k == 0 ? timers[plane == 0 ? kTMidY : kTMidUV] : nullptr)))
             return false;
     }
     return true;
@@ -1498,8 +1515,9 @@ FrameInterpolator::GpuStats FrameInterpolator::takeGpuStats()
     g.luma = stageStat(luma_parts, 1);
     g.motion = stageStat(motion_parts, 3);
     g.mid = stageStat(mid_parts, 2);
-    g.total_avg = g.of.avg + g.luma.avg + g.motion.avg + g.mid.avg;
-    g.total_p99_ub = g.of.p99 + g.luma.p99 + g.motion.p99 + g.mid.p99;
+    // The mid timer covers the first generated frame; 4x renders num_mids of them.
+    g.total_avg = g.of.avg + g.luma.avg + g.motion.avg + g.mid.avg * num_mids;
+    g.total_p99_ub = g.of.p99 + g.luma.p99 + g.motion.p99 + g.mid.p99 * num_mids;
     return g;
 }
 
@@ -1543,12 +1561,14 @@ bool FrameInterpolator::interpolate(const struct pl_frame *a, const struct pl_fr
         failed++;
         return false;
     }
-    mid = *b;
-    mid.planes[0].texture = out_planes[0];
-    mid.planes[1].texture = out_planes[1];
-    mid.acquire = nullptr;
-    mid.release = nullptr;
-    mid.user_data = nullptr;
+    for (int k = 0; k < num_mids; k++) {
+        mids[k] = *b;
+        mids[k].planes[0].texture = out_planes[k][0];
+        mids[k].planes[1].texture = out_planes[k][1];
+        mids[k].acquire = nullptr;
+        mids[k].release = nullptr;
+        mids[k].user_data = nullptr;
+    }
     produced++;
     return true;
 }
