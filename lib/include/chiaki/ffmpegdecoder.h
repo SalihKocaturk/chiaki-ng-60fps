@@ -44,6 +44,16 @@ struct chiaki_ffmpeg_decoder_t
 	bool frame_recovered;
 	int32_t session_bitrate_kbps;
 	int64_t synthetic_packet_pts;
+	// Decode latency stats ([decoder] log line every 10 s): packet sent -> frame pulled.
+#define CHIAKI_FFMPEG_DEC_RING 64
+	int64_t dec_ring_pts[CHIAKI_FFMPEG_DEC_RING];
+	uint64_t dec_ring_us[CHIAKI_FFMPEG_DEC_RING];
+	int dec_ring_pos;
+	float dec_lat_ms[1024];
+	int dec_lat_n;
+	uint64_t dec_last_log_us, dec_last_sample_us;
+	double dec_gap_max_ms;
+	int dec_gap_big;
 	AVRational synthetic_time_base;
 	AVRational synthetic_framerate;
 	double synthetic_frame_duration_us;

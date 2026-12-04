@@ -16,7 +16,7 @@ Get the file for your computer from [Releases](https://github.com/SalihKocaturk/
 | | File | Frame generation runs on |
 |---|---|---|
 | **macOS** (Apple Silicon, M1 or newer) | `framelace-macos-arm64.dmg` | a compute shader (Metal, through MoltenVK) |
-| **Windows** (NVIDIA RTX 20 series or newer) | `framelace-setup.exe` | the GPU's optical flow engine |
+| **Windows** (NVIDIA RTX 20 series or newer, or AMD / Intel with Vulkan video decode) | `framelace-setup.exe` | the optical flow engine on RTX, a compute shader on AMD / Intel |
 
 **macOS:** open the DMG and drag **Framelace** to Applications. The app is not signed or notarized, so the first time right-click it → *Open*, or run `xattr -cr /Applications/Framelace.app`.
 
@@ -45,6 +45,8 @@ Framelace checks GitHub for a new release when it starts. If there is one, a ban
 |---|---|---|
 | **Apple Silicon** | **Balanced** | Automatic |
 | **NVIDIA RTX** | High | Automatic |
+| **AMD / Intel, integrated** (e.g. Radeon 780M) | Fast (the default there) | Automatic |
+| **AMD / Intel, discrete** | Balanced (the default there) | Automatic |
 
 *Render Preset* **High Quality** (the default) is a good choice on both.
 
@@ -66,7 +68,7 @@ A frame has 16.7 ms at 60 fps. High needs more than that on this Mac, so frames 
 
 - Vulkan renderer with *Direct Mapping* frame delivery (both are the defaults).
 - **macOS:** Apple Silicon. Frames are decoded with VideoToolbox. Expect more artifacts on fast motion than with the NVIDIA engine.
-- **Windows:** NVIDIA RTX 20 series or newer uses the optical flow engine (`VK_NV_optical_flow`). Other GPUs fall back to the compute shader.
+- **Windows:** NVIDIA RTX 20 series or newer uses the optical flow engine (`VK_NV_optical_flow`). AMD and Intel GPUs use the compute shader; their driver must offer Vulkan video decode (tested on a Radeon 780M: ~12 ms GPU per generated frame at High, ~9 ms at Fast). On laptops with two GPUs, frame generation picks the RTX when there is one.
 
 ## Building
 

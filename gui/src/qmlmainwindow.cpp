@@ -5354,6 +5354,8 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
                         break;
                     }
                 }
+                if (!vulkan_params.device)
+                    qCInfo(chiakiGui) << "Frame generation: no optical flow engine; libplacebo picks the GPU (discrete first), compute optical flow";
             }
         }
 #endif
@@ -5419,6 +5421,22 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
         if (framegen_requested) {
             frame_interp = FrameInterpolator::create(placebo_log, placebo_vulkan, settings->GetFrameGenQuality());
             fg_buffer_us = settings->GetFrameGenBufferMs() * 1000;
+#ifdef Q_OS_WIN
+            // Default quality by GPU while the user has not picked one: the RTX
+            // optical flow engine runs High in ~6 ms; the compute flow on other
+            // GPUs costs more (Radeon 780M at High: 12 ms), so an integrated GPU
+            // starts at Fast and a discrete one at Balanced. macOS unchanged.
+            if (frame_interp && frame_interp->usesComputeFlow() && !settings->HasFrameGenQuality()) {
+                const bool integrated = vk_device_props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+                const int q = integrated ? 2 : 1;
+                frame_interp->setQuality(q);
+                // Save it so Settings shows the level in use (queued: the backend
+                // that stores it is connected after this runs).
+                QMetaObject::invokeMethod(this, [this, q]() { emit frameGenQualityDefaulted(q); }, Qt::QueuedConnection);
+                qCInfo(chiakiGui) << "Frame generation: compute optical flow on" << vk_device_props.deviceName
+                                  << (integrated ? "(integrated), default quality Fast" : "(discrete), default quality Balanced");
+            }
+#endif
             fg_mid_count = settings->GetFrameGenMultiplier() == 4 ? 3 : 1;
             if (frame_interp) {
                 frame_interp->setMidCount(fg_mid_count);
@@ -7005,6 +7023,7 @@ void QmlMainWindow::fgUpdateOverlayStats(qint64 now_us)
 
 void QmlMainWindow::fgPushFrame(const struct pl_frame &frame, qint64 now_us, qint64 in_us)
 {
+    bool catch_up = false;
     if (fg_last_frame_us > 0) {
         const double dt_ms = (now_us - fg_last_frame_us) / 1000.0;
         if (dt_ms > 5.0 && dt_ms < 100.0)
@@ -7013,8 +7032,32 @@ void QmlMainWindow::fgPushFrame(const struct pl_frame &frame, qint64 now_us, qin
         const double stream_ms = stream_configured_frame_interval_ms > 0.0 ? stream_configured_frame_interval_ms : 33.333;
         if (dt_ms >= stream_ms * 1.5 && dt_ms < 250.0)
             fg_stat_stream_lost += static_cast<quint64>(std::lround(dt_ms / stream_ms)) - 1;
+#ifdef Q_OS_WIN
+        // Input holes: the console's frames sometimes reach the decoder 90-140 ms
+        // late and then arrive in a burst (measured; pings clean, decode 0.3 ms).
+        // Played at the normal pace the burst left the picture ~100 ms behind
+        // until a drain or resync skipped frames later: a second hitch. Instead,
+        // when a frame arrives far too early right after a hole while an older one
+        // is still queued, drop the queued frames and show the newest one at once:
+        // one jump, latency back to normal straight away.
+        if (dt_ms >= stream_ms * 1.5 && dt_ms < 250.0)
+            fg_hole_until_us = now_us + 300000;
+        catch_up = now_us < fg_hole_until_us && dt_ms < stream_ms * 0.4 && !fg_queue.empty();
+#endif
     }
     fg_last_frame_us = now_us;
+    if (catch_up) {
+        for (auto &q : fg_queue) {
+            pl_unmap_avframe(placeboGpu(), &q.frame);
+            fg_stat_skipped++;
+        }
+        fg_queue.clear();
+        fg_next_slot_us = 0;
+        fg_last_due_us = 0;
+        fg_behind = 0;
+        fg_drain = true; // show this frame without a generated frame before it
+        fg_stat_catch_up++;
+    }
 
     const qint64 interval_us = static_cast<qint64>(fg_interval_ms * 1000.0);
     qint64 due = now_us + fg_buffer_us;
@@ -7383,7 +7426,13 @@ void QmlMainWindow::measPresented(qint64 present_us, bool deferred)
 #else
             const qint64 miss_margin_us = fg_vblank_us / 2; // macOS: unchanged
 #endif
-            if (gap_us > fg_vsync_period_us + miss_margin_us && gap_us < 250000 && !meas_gap_expected) {
+#ifdef Q_OS_WIN
+            // Misses during an input hole are the stream's, not the GPU's: no lead raise.
+            const bool in_hole = present_us < fg_hole_until_us;
+#else
+            const bool in_hole = false;
+#endif
+            if (gap_us > fg_vsync_period_us + miss_margin_us && gap_us < 250000 && !meas_gap_expected && !in_hole) {
                 if (fg_lead_us < 26000) {
                     fg_lead_us = qMin<qint64>(26000, fg_lead_us + 1000);
                     fg_stat_lead_raises++;
@@ -7522,7 +7571,7 @@ void QmlMainWindow::fgLogStats(qint64 now_us)
         << " late=" << fg_stat_late
         << " nomid=" << fg_stat_nomid
         << " stream_lost=" << fg_stat_stream_lost
-        << " drained=" << fg_stat_drained << " lag_ms=" << fg_lag_ema_us / 1000.0
+        << " drained=" << fg_stat_drained << " catch_up=" << fg_stat_catch_up << " lag_ms=" << fg_lag_ema_us / 1000.0
         << " mid_to_real_avg_ms=" << (fg_stat_real ? fg_stat_gap_sum_ms / fg_stat_real : 0.0)
         << " mid_to_real_max_ms=" << fg_stat_gap_max_ms
         << " acquire_p50_ms=" << measPercentile(fg_t_acquire_ms, 0.5) << " acquire_p99_ms=" << measPercentile(fg_t_acquire_ms, 0.99)
@@ -7545,6 +7594,7 @@ void QmlMainWindow::fgLogStats(qint64 now_us)
     fg_t_interp_ms.clear();
     fg_t_cycle_ms.clear();
     fg_stat_mid = fg_stat_real = fg_stat_skipped = fg_stat_late = fg_stat_nomid = fg_stat_stream_lost = fg_stat_drained = 0;
+    fg_stat_catch_up = 0;
     fg_stat_lead_raises = 0;
     fg_stat_gap_sum_ms = fg_stat_gap_max_ms = 0.0;
 }
