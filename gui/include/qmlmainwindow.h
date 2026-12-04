@@ -557,6 +557,8 @@ private:
     qint64 next_buffered_update_us = 0;
     qint64 last_buffered_interval_us = 0;
     QString pending_renderer_fallback_reason;
+    // Kept for the session log ([fgmeasure] vk_fallback=); never cleared
+    QString renderer_fallback_log_reason;
     QAtomicInteger<int> vulkan_startup_confirmed = 0;
     VkPhysicalDeviceProperties vk_device_props = {};
     VkPhysicalDeviceDriverProperties vk_device_driver_props = {};

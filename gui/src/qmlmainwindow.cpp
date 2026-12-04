@@ -694,6 +694,23 @@ static bool detailedVerboseTelemetryEnabled()
 #define CHIAKI_NOISY_DEBUG() if (!detailedVerboseTelemetryEnabled()) {} else qCDebug(chiakiGui)
 
 static std::atomic<uint64_t> placebo_verbose_log_quiet_until_us{0};
+// libplacebo errors since the last reset, so a Vulkan fallback can say why it happened
+static std::mutex placebo_errors_mutex;
+static QStringList placebo_errors;
+
+static void placebo_errors_reset()
+{
+    std::lock_guard<std::mutex> lock(placebo_errors_mutex);
+    placebo_errors.clear();
+}
+
+static QString placebo_errors_take()
+{
+    std::lock_guard<std::mutex> lock(placebo_errors_mutex);
+    const QString joined = placebo_errors.join(QStringLiteral("; "));
+    placebo_errors.clear();
+    return joined;
+}
 
 void QmlMainWindow::armQuickNeedSync(const char *reason)
 {
@@ -2273,6 +2290,11 @@ static void placebo_log_cb(void *user, pl_log_level level, const char *msg)
     case PL_LOG_ERR:
     case PL_LOG_FATAL:
         qCCritical(chiakiGui).noquote() << "[libplacebo]" << msg;
+        {
+            std::lock_guard<std::mutex> lock(placebo_errors_mutex);
+            if (placebo_errors.size() < 4)
+                placebo_errors.append(QString::fromUtf8(msg));
+        }
         break;
     }
 }
@@ -5025,6 +5047,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
     auto fallbackToOpenGL = [&](const QString &reason) {
         qCWarning(chiakiGui) << "Vulkan renderer initialization failed, falling back to OpenGL:" << reason;
         pending_renderer_fallback_reason = reason;
+        renderer_fallback_log_reason = reason;
         // Vulkan was given up on without a crash, so the next launch shouldn't count this one
         settings->SetVulkanStartupPending(false);
         settings->Sync();
@@ -5216,6 +5239,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
             }
         }
 #endif
+        placebo_errors_reset();
         placebo_vulkan = pl_vulkan_create(placebo_log, &vulkan_params);
 #if !defined(Q_OS_MACOS)
         if (!placebo_vulkan && framegen_requested) {
@@ -5229,7 +5253,9 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
         }
 #endif
         if (!placebo_vulkan) {
-            fallbackToOpenGL(QStringLiteral("Failed to create Vulkan device"));
+            const QString errors = placebo_errors_take();
+            fallbackToOpenGL(errors.isEmpty() ? QStringLiteral("Failed to create Vulkan device")
+                                              : QStringLiteral("Failed to create Vulkan device: ") + errors);
         } else {
 
 #define GET_PROC(name_) { \
@@ -7147,6 +7173,8 @@ void QmlMainWindow::measPresented(qint64 present_us, bool deferred)
              << " presents=" << meas_presents << " presents_skipped=" << fg_presents_skipped
              << " renderer=" << (render_backend == RenderBackend::Vulkan ? "vulkan" : "opengl")
              << " gpu=\"" << (render_backend == RenderBackend::Vulkan ? vk_device_props.deviceName : "") << "\"";
+        if (!renderer_fallback_log_reason.isEmpty())
+            line << " vk_fallback=\"" << renderer_fallback_log_reason.toUtf8().constData() << "\"";
         if (meas_deferred)
             line << " deferred_present=" << meas_deferred;
         if (frame_interp) {
