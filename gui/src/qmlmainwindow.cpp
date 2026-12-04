@@ -6923,7 +6923,9 @@ void QmlMainWindow::matchDisplayRate()
 {
     double hz = 0.0;
     const double want_hz = settings ? settings->GetFrameGenDisplayHz() : 0;
-    const QString m = winDisplayRateMatch(reinterpret_cast<void *>(winId()), 60.0, want_hz, &hz);
+    // Frame gen output: 60 fps at 2x, 120 fps at 4x (from a 30 fps stream).
+    const double out_fps = 30.0 * (fg_mid_count + 1);
+    const QString m = winDisplayRateMatch(reinterpret_cast<void *>(winId()), out_fps, want_hz, &hz);
     if (!m.isEmpty())
         qCInfo(chiakiGui).noquote() << m;
     fg_vsync_period_us = 0;

@@ -1157,18 +1157,20 @@ Buffer: keep 0 ms. Raise it to 4–8 ms only if motion stutters on an unstable c
 
                     Label {
                         Layout.alignment: Qt.AlignRight
-                        visible: Qt.platform.os === "osx"
+                        visible: Qt.platform.os === "osx" || Qt.platform.os === "windows"
                         text: qsTr("Display Refresh Rate:")
                     }
 
                     C.ComboBox {
                         readonly property var values: [0, 60, 120]
                         Layout.preferredWidth: 400
-                        visible: Qt.platform.os === "osx"
+                        visible: Qt.platform.os === "osx" || Qt.platform.os === "windows"
                         enabled: frameGenCheck.enabled && Chiaki.settings.frameGenEnabled
                         model: [qsTr("Automatic"), qsTr("60 Hz (lowest latency)"), qsTr("120 Hz (fewer dropped frames)")]
                         ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Refresh rate the display switches to while streaming with frame generation. Automatic uses 120 Hz when the display supports it, otherwise 60 Hz. The output stays 60 fps either way: 60 Hz has a few ms less latency, 120 Hz drops fewer frames. Applies from the next stream.")
+                        ToolTip.text: Qt.platform.os === "windows"
+                            ? qsTr("Refresh rate the display runs at while streaming with frame generation. Automatic keeps the current refresh when it is a multiple of the output (60 fps, or 120 fps at 4x) and otherwise switches to the closest one that is, e.g. 144 Hz to 120 Hz. A chosen rate the display does not offer counts as Automatic. Applies from the next stream.")
+                            : qsTr("Refresh rate the display switches to while streaming with frame generation. Automatic uses 120 Hz when the display supports it, otherwise 60 Hz. The output stays 60 fps either way: 60 Hz has a few ms less latency, 120 Hz drops fewer frames. Applies from the next stream.")
                         currentIndex: {
                             const i = values.indexOf(Chiaki.settings.frameGenDisplayHz);
                             return i >= 0 ? i : 0;
@@ -1180,7 +1182,7 @@ Buffer: keep 0 ms. Raise it to 4–8 ms only if motion stutters on an unstable c
 
                     Label {
                         Layout.alignment: Qt.AlignRight
-                        visible: Qt.platform.os === "osx"
+                        visible: Qt.platform.os === "osx" || Qt.platform.os === "windows"
                         text: qsTr("(Automatic)")
                     }
 

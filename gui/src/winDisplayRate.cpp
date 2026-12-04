@@ -4,8 +4,11 @@
 
 #include <windows.h>
 
+#include "displayRatePick.h"
+
 #include <cmath>
 #include <mutex>
+#include <vector>
 
 static std::mutex rate_mutex;
 static wchar_t changed_device[CCHDEVICENAME] = {};
@@ -33,37 +36,36 @@ QString winDisplayRateMatch(void *hwnd, double fps, double want_hz, double *out_
         *out_hz = cur.dmDisplayFrequency;
 
     const int env_hz = qEnvironmentVariableIntValue("CHIAKI_FG_HZ");
-    // Opt-in only: on the test laptop 60 Hz paced worse than 240 Hz.
-    if (env_hz <= 0 && want_hz <= 0.0)
-        return QString();
     const double want = env_hz > 0 ? env_hz : want_hz;
 
-    // Same size and depth, refresh a multiple of fps (59/60 Hz style rounding
-    // allowed), closest to the target.
-    auto multiple = [&](DWORD hz) {
-        const double r = hz / fps;
-        return hz > 0 && std::fabs(r - std::round(r)) * fps <= 1.0 && std::round(r) >= 1.0;
-    };
-    DEVMODEW best = {};
-    bool found = false;
+    // Refreshes offered at the current size and depth.
+    std::vector<int> modes;
+    std::vector<DEVMODEW> mode_list;
     DEVMODEW dm = {};
     dm.dmSize = sizeof(dm);
     for (DWORD i = 0; EnumDisplaySettingsW(mi.szDevice, i, &dm); i++) {
-        if (dm.dmPelsWidth != cur.dmPelsWidth || dm.dmPelsHeight != cur.dmPelsHeight
-                || dm.dmBitsPerPel != cur.dmBitsPerPel || !multiple(dm.dmDisplayFrequency))
-            continue;
-        if (!found || std::fabs(dm.dmDisplayFrequency - want) < std::fabs(best.dmDisplayFrequency - want)) {
-            best = dm;
-            found = true;
+        if (dm.dmPelsWidth == cur.dmPelsWidth && dm.dmPelsHeight == cur.dmPelsHeight
+                && dm.dmBitsPerPel == cur.dmBitsPerPel) {
+            modes.push_back(static_cast<int>(dm.dmDisplayFrequency));
+            mode_list.push_back(dm);
         }
         dm = {};
         dm.dmSize = sizeof(dm);
     }
-    if (!found)
-        return QStringLiteral("[display] rate match: no %1 Hz multiple at %2x%3, staying at %4 Hz")
-            .arg(fps, 0, 'f', 0).arg(cur.dmPelsWidth).arg(cur.dmPelsHeight).arg(cur.dmDisplayFrequency);
-    if (best.dmDisplayFrequency == cur.dmDisplayFrequency)
-        return QString();
+    const int cur_hz = static_cast<int>(cur.dmDisplayFrequency);
+    const int pick = displayRatePick(cur_hz, modes, fps, want);
+    if (pick == 0) {
+        if (displayRateFits(cur_hz, fps))
+            return QStringLiteral("[display] %1 Hz fits %2 fps, no switch").arg(cur_hz).arg(fps, 0, 'f', 0);
+        return QStringLiteral("[display] %1 Hz does not fit %2 fps and no refresh at %3x%4 does: pacing will be uneven")
+            .arg(cur_hz).arg(fps, 0, 'f', 0).arg(cur.dmPelsWidth).arg(cur.dmPelsHeight);
+    }
+    DEVMODEW best = {};
+    for (const DEVMODEW &m : mode_list)
+        if (static_cast<int>(m.dmDisplayFrequency) == pick) {
+            best = m;
+            break;
+        }
 
     best.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL | DM_DISPLAYFREQUENCY;
     const LONG r = ChangeDisplaySettingsExW(mi.szDevice, &best, nullptr, CDS_FULLSCREEN, nullptr);
@@ -76,8 +78,8 @@ QString winDisplayRateMatch(void *hwnd, double fps, double want_hz, double *out_
     }
     if (out_hz)
         *out_hz = best.dmDisplayFrequency;
-    return QStringLiteral("[display] switched %1 Hz -> %2 Hz for frame generation")
-        .arg(cur.dmDisplayFrequency).arg(best.dmDisplayFrequency);
+    return QStringLiteral("[display] switched %1 Hz -> %2 Hz for %3 fps frame generation")
+        .arg(cur.dmDisplayFrequency).arg(best.dmDisplayFrequency).arg(fps, 0, 'f', 0);
 }
 
 QString winDisplayRateRestore()
