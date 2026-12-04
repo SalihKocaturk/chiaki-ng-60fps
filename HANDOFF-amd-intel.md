@@ -41,6 +41,13 @@ This note is for the next Claude Code session on the Windows laptop. Delete it b
   - High is too heavy for an iGPU. Next: measure Fast and Balanced, then tune.
   - **Caveat:** the owner said many other programs were running during this test. Measure again on an idle machine before tuning.
 
+## Second 780M run (Dec 4, ~3.5 min, same settings, less background load)
+- GPU was steady at **11.9 ms** with FG High on the 780M, which fits a 33 ms frame. Latency averaged 49 ms.
+- First ~100 s: 0-8 hitches per 10 s, about 29.8 generated fps, lead 14-16 ms, 0-3 late PS5 frames per 10 s. Close to the RTX.
+- After that: late PS5 frames rose to 8-21 per 10 s, hitches to 9-25, and the lead to 26 ms.
+  - The GPU did not change, so the cause is the network or the machine. Check with `gaptest.ps1` and `[takion] rx_gap` logging.
+- So High looks usable on an iGPU. Tuning matters less than first thought. Focus on GPU choice, wording, and the late-frame handling.
+
 ## Next task: AMD / Intel
 FG already has a compute-shader optical flow path for GPUs without `VK_NV_optical_flow`; macOS uses it. On Windows it was never measured. Steps:
 1. **Run on the 780M.**
