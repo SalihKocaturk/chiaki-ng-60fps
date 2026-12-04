@@ -87,6 +87,17 @@ This note is for the next Claude Code session on the Windows laptop. Delete it b
   - Show the burst's frames at a slightly faster rate to catch up.
   - This helps RTX and AMD alike.
 
+## Hole catch-up (commit 556572c1, Windows only, not yet proven)
+- After an input hole, frames arrive in a burst. The catch-up drops the queued older frames and shows the newest at once, instead of playing ~100 ms behind and skipping later.
+- Misses within 300 ms of a hole no longer raise the lead.
+- `[framegen]` logs `catch_up=` per 10 s.
+- **780M run (18:24): invalid.** The machine was busy (Chrome, Discord and others), swap p99 was 18-25 ms against ~4 normally, and the lead was stuck at 26 from the first window. It says nothing about catch-up. The MMCSS priority run probably suffered from the same load.
+- **RTX run (18:32, ~1 min, 4x High): no regression.** 5.8 hitches per 10 s, lead ~10 ms, 89.6 + 30 fps. But there were almost no holes (0.4 per 10 s), so catch-up never triggered.
+- **New observation:** input holes are much rarer when the RTX renders (~0-0.4 per 10 s) than with the 780M (1.2-2.6 per 10 s).
+  - So the holes are probably not purely the PS5's. A loaded iGPU shares die, power and memory with the CPU, which may delay the Wi-Fi driver or packet handling.
+  - Test: long 780M runs with FG on and FG off on a quiet machine, with `gaptest.ps1`.
+- **To prove catch-up:** a long 780M run on a quiet machine. Expect fewer lead raises and drains around holes than the 17:33 baseline (2.5 raises, 1.3 drains, 41 resyncs).
+
 ## Next task: AMD / Intel
 FG already has a compute-shader optical flow path for GPUs without `VK_NV_optical_flow`; macOS uses it. On Windows it was never measured. Steps:
 1. **Run on the 780M.**
