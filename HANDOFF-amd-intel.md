@@ -39,6 +39,7 @@ This note is for the next Claude Code session on the Windows laptop. Delete it b
   - GPU 11.7 ms; about 28.8 generated + 29.5 real fps.
   - About 10 hitches per 10 s, latency 53 ms; the lead sat at its 26 ms cap.
   - High is too heavy for an iGPU. Next: measure Fast and Balanced, then tune.
+  - **Caveat:** the owner said many other programs were running during this test. Measure again on an idle machine before tuning.
 
 ## Next task: AMD / Intel
 FG already has a compute-shader optical flow path for GPUs without `VK_NV_optical_flow`; macOS uses it. On Windows it was never measured. Steps:
