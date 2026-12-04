@@ -1,0 +1,70 @@
+# Handoff: frame generation on AMD / Intel GPUs on Windows (Dec 4, 2026)
+
+This note is for the next Claude Code session on the Windows laptop. Delete it before merging this branch.
+
+## Where things stand
+- Framelace (github.com/SalihKocaturk/framelace) is a chiaki-ng fork. It does PS5 Remote Play with frame generation (FG): 30 fps in, 60 fps (2x) or 120 fps (4x) out.
+- **v1.5.0 is released** (Latest): https://github.com/SalihKocaturk/framelace/releases/tag/v1.5.0
+  - Windows: `framelace-setup.exe`. CI build from `framegen` at `d8ce9f3c`. Verified on this laptop: Vulkan, RTX optical flow, 4x at ~120 fps.
+  - Mac: `framelace-macos-arm64.dmg` is the **unchanged 1.4.1 DMG**. The new code was not tried on a Mac yet.
+- PRs #13 and #14 are merged into `framegen`.
+- Full write-up of the day (causes, measurements, decisions), in Turkish: https://claude.ai/artifact/G8KxYwi9QSupfLTJMT6hen
+
+## Machine and settings
+- Lenovo 82Y4 with an RTX 4060 Laptop GPU and a Radeon 780M (integrated).
+  - Panel: 2560x1600, offers only 60 Hz and 240 Hz.
+  - Network: MediaTek RZ616 Wi-Fi. The PS5 is wired, at 192.168.1.215.
+- Settings live in the registry under `HKCU\Software\Chiaki\Chiaki-saadsad\settings`. Never print the PSN token values.
+- Current values: `framegen_multiplier=4`, `framegen_quality=0` (High), `vsync=true`, `bitrate_local_ps5=70000`, `fps_local_ps5=30`, `render_backend=vulkan`.
+- Logs are in `%APPDATA%\Chiaki\Chiaki\log\`.
+  - `[fgmeasure]` (every 10 s): fg on/off, renderer, gpu, hitches, lost, latency.
+  - `[framegen]`: generated/real fps, `stream_lost`, lead, timings for acquire/render/swap/cycle and wake-up lateness.
+- Installed app: `%LOCALAPPDATA%\Programs\chiaki-ng-60fps\chiaki.exe`. Close it before you start a test build; two instances clash.
+
+## Building locally (no Qt download needed)
+- The old toolchain is in `C:\Users\kocat\Documents\chakai_60fps`:
+  - Qt 6.12.1 in `tools\Qt`, deps with a `shaderc.pc` in `chiaki-ng\deps`, plus vcpkg and a venv.
+  - VS 2026 Insiders with clang-cl, and `C:\VulkanSDK`.
+- `scripts/windows-framegen/build-with-old-env.ps1 configure|build|deploy` builds this checkout with that toolchain.
+  - `deploy` copies the old deployed folder and puts the new exe into `chiaki-ng-Win\`.
+  - After `build`, copying `build\gui\chiaki.exe` into `chiaki-ng-Win\` is enough.
+  - The first configure needs `git submodule update --init` and the gf-complete patch (`scripts/windows-vc/gf-complete.patch`).
+- `scripts/windows-framegen/test/streamtest.ps1` starts the build and pings the PS5 for 150 s, then summarizes the session log. The app auto-connects to the PS5.
+- `scripts/windows-framegen/test/gaptest.ps1` does the same with 10 ms pings into `%TEMP%\pings.csv`. Use it with temporary `[takion] rx_gap` logging to tell network gaps from app stalls.
+
+## Next task: AMD / Intel
+FG already has a compute-shader optical flow path for GPUs without `VK_NV_optical_flow`; macOS uses it. On Windows it was never measured. Steps:
+1. **Run on the 780M.**
+   - Set `CHIAKI_VULKAN_DEVICE=AMD` (picks the device by name) and `CHIAKI_FRAMEGEN_COMPUTE=1`.
+   - There is a 2x/4x setting; start with 2x (`framegen_multiplier=2`) and quality Fast (2).
+   - Check the log: `renderer=vulkan gpu="AMD Radeon(TM) 780M" fg=on`, the compute flow line, `gpu_avg_ms`, hitches.
+   - Old reference script: `chakai_60fps\tools\run_780m.cmd`.
+2. **Decoder.** FG needs Vulkan frames (Direct Mapping).
+   - If the AMD/Intel driver has no Vulkan video decode, the app takes d3d11va and FG is off.
+   - Then either add a d3d11 -> Vulkan import, or document the requirement.
+3. **Performance.** The compute flow is heavier than the RTX engine.
+   - Tune the quality levels for the iGPU.
+   - Probably hide or disable 4x when compute flow is in use.
+   - The auto step-down (`gpu_bound` in `qmlmainwindow.cpp`) should pick this up.
+4. **GPU choice.** When no GPU has optical flow, pick the strongest discrete GPU, not the first one listed.
+5. **Wording.** Update the installer and release text, which says "NVIDIA RTX 20 series or newer".
+
+## Other open items
+- Automatic 120 Hz switching for 144/165 Hz monitors (`displayRatePick.h`, `winDisplayRate.cpp`) is not tested on a real 144 Hz monitor.
+- Test the current code's Mac DMG on a Mac, then ship it in the next release.
+- Ideas:
+  - Soften hitches when a PS5 frame comes 50-60 ms late; this shows most at 4x.
+  - An 80 fps rate-conversion mode, which fits 240 Hz.
+  - VRR (G-Sync/FreeSync) support.
+
+## Lessons
+- Stutter with clean pings = check for VPN or security software with network filter drivers first. Kaspersky VPN's `kltun` held UDP video for 60-390 ms. It is uninstalled now; Kaspersky Password Manager stays.
+- CI and local builds can differ (the libplacebo shaderc problem). Verify the CI installer itself before a release.
+- Merging into `framegen` is blocked for Claude by the permission system. The owner runs `! gh pr merge <n> --merge`.
+
+## Rules from the owner
+- Never push to `framegen` directly; use branches and PRs. Merge or release only with the owner's explicit OK.
+- Commits end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. PR bodies end with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+- Don't print PSN tokens or other secrets.
+- Keep macOS behavior unchanged unless asked: guard Windows-only changes with `Q_OS_WIN` / `_WIN32`.
+- The owner writes Turkish and casual; keep replies short.
