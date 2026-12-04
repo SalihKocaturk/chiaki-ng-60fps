@@ -107,6 +107,15 @@ This note is for the next Claude Code session on the Windows laptop. Delete it b
 - The more frequent input holes with the 780M are probably a side effect of this two-GPU setup too.
 - **Before any more AMD measurements:** switch the laptop to Hybrid GPU mode in Lenovo Legion Toolkit or Vantage, then reboot, so the panel is on the 780M. Or use a real AMD/Intel PC. Check the refresh rates the panel offers in Hybrid mode.
 
+## Hybrid mode (Dec 4, 19:03): first valid AMD run, ~90 s, 780M, FG High, 2x, catch-up on
+- The laptop is now in Hybrid GPU mode: the panel is on the 780M at 240 Hz, and the panel still offers only 60/240 Hz.
+- System was stable: wake-up p99 0.5-1 ms, swap p99 10-12 ms (the cross-adapter copy is gone).
+- Results:
+  - 5.0 hitches per 10 s, latency 42.9 ms, lead 15 ms, GPU 12 ms.
+  - **0 resyncs** (the 17:33 baseline had about 1 per 10 s). Catch-up triggered 0.8 times per 10 s.
+- Input holes are still 1.44 per 10 s in Hybrid mode. They are not caused by the cross-adapter copy.
+- Next: a longer run (5+ minutes) to compare hitches against the baseline's 3.3, and a long FG-off run for the holes.
+
 ## Next task: AMD / Intel
 FG already has a compute-shader optical flow path for GPUs without `VK_NV_optical_flow`; macOS uses it. On Windows it was never measured. Steps:
 1. **Run on the 780M.**
