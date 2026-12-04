@@ -48,6 +48,13 @@ This note is for the next Claude Code session on the Windows laptop. Delete it b
   - The GPU did not change, so the cause is the network or the machine. Check with `gaptest.ps1` and `[takion] rx_gap` logging.
 - So High looks usable on an iGPU. Tuning matters less than first thought. Focus on GPU choice, wording, and the late-frame handling.
 
+## Decision (owner, Dec 4): default FG quality by GPU
+- RTX (optical flow engine): **High**.
+- Integrated AMD/Intel (compute flow, `VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU`): **Fast**. Lower latency and more headroom when other apps load the iGPU.
+- Discrete AMD/Intel (compute flow): **Balanced**. The auto step-down can still go to Fast.
+- Apply this only while the user has not picked a quality. It needs a "not set" state; today `framegen_quality` defaults to 0 = High.
+- Fast does not fix hitches from late PS5 frames. It only cuts GPU time and latency.
+
 ## Next task: AMD / Intel
 FG already has a compute-shader optical flow path for GPUs without `VK_NV_optical_flow`; macOS uses it. On Windows it was never measured. Steps:
 1. **Run on the 780M.**
