@@ -98,6 +98,15 @@ This note is for the next Claude Code session on the Windows laptop. Delete it b
   - Test: long 780M runs with FG on and FG off on a quiet machine, with `gaptest.ps1`.
 - **To prove catch-up:** a long 780M run on a quiet machine. Expect fewer lead raises and drains around holes than the 17:33 baseline (2.5 raises, 1.3 drains, 41 resyncs).
 
+## IMPORTANT: this laptop is not a valid AMD test bed as configured (Dec 4, 18:50)
+- The panel is driven by the RTX: the laptop is in dGPU / MUX mode, and Win32_VideoController reports 240 Hz on NVIDIA, none on AMD. Every frame the 780M renders goes to the screen through a Windows cross-adapter copy.
+- That path varies a lot with system state:
+  - Good run (17:33): swap p99 ~4-9 ms, wake-up lateness <1 ms, 3.3 hitches per 10 s.
+  - Bad runs (17:41, 18:24, 18:50): swap p99 18-25 ms, wake-up p99 ~15 ms, lead stuck at 26 ms, 60-120 hitches per 10 s.
+  - Catch-up never triggered in the 18:50 run (`catch_up=0`), so the bad runs are not the catch-up code.
+- The more frequent input holes with the 780M are probably a side effect of this two-GPU setup too.
+- **Before any more AMD measurements:** switch the laptop to Hybrid GPU mode in Lenovo Legion Toolkit or Vantage, then reboot, so the panel is on the 780M. Or use a real AMD/Intel PC. Check the refresh rates the panel offers in Hybrid mode.
+
 ## Next task: AMD / Intel
 FG already has a compute-shader optical flow path for GPUs without `VK_NV_optical_flow`; macOS uses it. On Windows it was never measured. Steps:
 1. **Run on the 780M.**
