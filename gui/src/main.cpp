@@ -13,6 +13,12 @@
 int real_main(int argc, char *argv[]);
 int main(int argc, char *argv[]) { return real_main(argc, argv); }
 
+#ifdef _WIN32
+// Ask NVIDIA Optimus laptops to run Framelace on the RTX GPU, not the
+// integrated one: frame generation needs its optical flow engine.
+extern "C" __declspec(dllexport) unsigned long NvOptimusEnablement = 1;
+#endif
+
 #include <streamsession.h>
 #include <settings.h>
 #include <host.h>

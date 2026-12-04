@@ -25,7 +25,7 @@ function Step-Placebo {
         "`"--pkg-config-path=$pkg`" `"--cmake-prefix-path=$cm`" " +
         "`"-Dc_args=/I C:\VulkanSDK\Include`" `"-Dcpp_args=/I C:\VulkanSDK\Include`" " +
         "`"-Dc_link_args=/LIBPATH:C:\VulkanSDK\Lib`" `"-Dcpp_link_args=/LIBPATH:C:\VulkanSDK\Lib`" " +
-        "-Ddemos=false ./build")
+        "-Ddemos=false -Dshaderc=enabled ./build")
     Invoke-Logged 'placebo_build' 'ninja -C ./build'
     Invoke-Logged 'placebo_install' 'ninja -C ./build install'
 }
