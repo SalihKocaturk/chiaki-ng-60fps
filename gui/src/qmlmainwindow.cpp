@@ -5180,6 +5180,42 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
             if (!vulkan_params.device)
                 qCWarning(chiakiGui) << "CHIAKI_VULKAN_DEVICE: no device matches" << vk_device_name << "- using default";
         }
+#if !defined(Q_OS_MACOS)
+        // Laptops with a second GPU (e.g. Radeon 780M + RTX 4060): Windows
+        // may hand a new exe the integrated GPU, which has no optical flow
+        // engine. With frame generation on, use the GPU that has it.
+        if (framegen_requested && !vulkan_params.device) {
+            auto enum_devs = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(
+                placebo_vk_inst->get_proc_addr(placebo_vk_inst->instance, "vkEnumeratePhysicalDevices"));
+            auto get_props = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
+                placebo_vk_inst->get_proc_addr(placebo_vk_inst->instance, "vkGetPhysicalDeviceProperties"));
+            auto enum_exts = reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(
+                placebo_vk_inst->get_proc_addr(placebo_vk_inst->instance, "vkEnumerateDeviceExtensionProperties"));
+            uint32_t n = 0;
+            if (enum_devs && get_props && enum_exts && enum_devs(placebo_vk_inst->instance, &n, nullptr) == VK_SUCCESS && n > 1) {
+                std::vector<VkPhysicalDevice> devs(n);
+                enum_devs(placebo_vk_inst->instance, &n, devs.data());
+                for (VkPhysicalDevice d : devs) {
+                    uint32_t ext_n = 0;
+                    if (enum_exts(d, nullptr, &ext_n, nullptr) != VK_SUCCESS)
+                        continue;
+                    std::vector<VkExtensionProperties> exts(ext_n);
+                    if (enum_exts(d, nullptr, &ext_n, exts.data()) != VK_SUCCESS)
+                        continue;
+                    const bool has_of = std::any_of(exts.begin(), exts.end(), [](const VkExtensionProperties &e) {
+                        return std::strcmp(e.extensionName, FrameInterpolator::requiredExtension()) == 0;
+                    });
+                    if (has_of) {
+                        VkPhysicalDeviceProperties p;
+                        get_props(d, &p);
+                        vulkan_params.device = d;
+                        qCInfo(chiakiGui) << "Frame generation: using" << p.deviceName << "(optical flow engine)";
+                        break;
+                    }
+                }
+            }
+        }
+#endif
         placebo_vulkan = pl_vulkan_create(placebo_log, &vulkan_params);
         if (!placebo_vulkan) {
             fallbackToOpenGL(QStringLiteral("Failed to create Vulkan device"));
@@ -7097,7 +7133,9 @@ void QmlMainWindow::measPresented(qint64 present_us, bool deferred)
              << " img_gap_p50_ms=" << gap_p50 << " img_gap_p99_ms=" << gap_p99
              << " img_gap_max_ms=" << gap_max << " hitches=" << hitches << " stalls=" << stalls
              << " lost=" << lost << " slot_ms=" << expected_ms
-             << " presents=" << meas_presents << " presents_skipped=" << fg_presents_skipped;
+             << " presents=" << meas_presents << " presents_skipped=" << fg_presents_skipped
+             << " renderer=" << (render_backend == RenderBackend::Vulkan ? "vulkan" : "opengl")
+             << " gpu=\"" << (render_backend == RenderBackend::Vulkan ? vk_device_props.deviceName : "") << "\"";
         if (meas_deferred)
             line << " deferred_present=" << meas_deferred;
         if (frame_interp) {
