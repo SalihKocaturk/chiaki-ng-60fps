@@ -5217,6 +5217,17 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
         }
 #endif
         placebo_vulkan = pl_vulkan_create(placebo_log, &vulkan_params);
+#if !defined(Q_OS_MACOS)
+        if (!placebo_vulkan && framegen_requested) {
+            // The optical flow extras made device creation fail: keep Vulkan
+            // and create the device as upstream does (compute frame generation).
+            qCWarning(chiakiGui) << "Vulkan device with optical flow failed, retrying without it";
+            vulkan_params.num_opt_extensions = 4;
+            vulkan_params.extra_queues = VK_QUEUE_VIDEO_DECODE_BIT_KHR;
+            vulkan_params.features = nullptr;
+            placebo_vulkan = pl_vulkan_create(placebo_log, &vulkan_params);
+        }
+#endif
         if (!placebo_vulkan) {
             fallbackToOpenGL(QStringLiteral("Failed to create Vulkan device"));
         } else {
