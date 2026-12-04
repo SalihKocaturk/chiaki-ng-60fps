@@ -55,6 +55,21 @@ This note is for the next Claude Code session on the Windows laptop. Delete it b
 - Apply this only while the user has not picked a quality. It needs a "not set" state; today `framegen_quality` defaults to 0 = High.
 - Fast does not fix hitches from late PS5 frames. It only cuts GPU time and latency.
 
+## Late frames on the 780M (Dec 4, three short runs, same network)
+| 780M | hitches / 10 s | late frames / 10 s | latency |
+|---|---|---|---|
+| FG off (30 fps) | ~5.7 | ~6 | 45 ms |
+| FG Fast (GPU 8.9 ms) | ~11 | 0-51 | 46 ms |
+| FG High (GPU 11.9 ms) | ~10 | 0-21 | 49 ms |
+
+- The RTX had 0-2 late frames per 10 s and ~22 ms latency with FG off, on the same network. So the 780M's Vulkan video decode path is slower and jittery by itself, and FG adds to it: decode, FG compute and render all share one small GPU.
+- Fast does not fix the stutter.
+- The FG-off run was only about 40 s; repeat it longer.
+- Plan, in order:
+  1. Decode with d3d11va on AMD/Intel and import the frames into Vulkan for FG (FFmpeg d3d11 -> Vulkan mapping or a copy). This is likely the biggest win, for both latency and jitter.
+  2. Give the video decode queue a higher Vulkan queue priority than FG compute.
+  3. Measure with gaptest.ps1 plus a decode-latency stat (packet in -> frame out). The removed `[decoder]` instrumentation in the `windows-vblank-pacing` history is a template.
+
 ## Next task: AMD / Intel
 FG already has a compute-shader optical flow path for GPUs without `VK_NV_optical_flow`; macOS uses it. On Windows it was never measured. Steps:
 1. **Run on the 780M.**
