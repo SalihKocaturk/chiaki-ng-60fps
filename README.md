@@ -26,7 +26,7 @@ Consoles and settings from chiaki-ng-60fps carry over.
 
 ## Updates
 
-Framelace checks GitHub for a new release when it starts. If there is one, a banner asks first. Click **Update** and it downloads the file for your platform, checks it against the SHA-256 that GitHub publishes for it, installs it and reopens. It never checks or installs during a stream.
+Framelace checks GitHub for a new release when it starts. If there is one, a banner on the home screen and a line under the sidebar stay until you install it; it also looks again every 6 hours while the app is open. Click **Update** and it downloads the file for your platform, checks it against the SHA-256 that GitHub publishes for it, installs it and reopens. It never installs during a stream.
 
 ## How it works
 

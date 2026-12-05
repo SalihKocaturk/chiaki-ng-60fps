@@ -47,8 +47,18 @@ Updater::Updater(QObject *parent)
     : QObject(parent)
     , net(new QNetworkAccessManager(this))
 {
-    if (supported())
+    if (supported()) {
         QTimer::singleShot(4000, this, &Updater::check);
+        // The app may stay open for days: look again every few hours. A found
+        // update stays on screen until it is installed.
+        auto *again = new QTimer(this);
+        again->setInterval(6 * 60 * 60 * 1000);
+        connect(again, &QTimer::timeout, this, [this]() {
+            if (state_ == QStringLiteral("idle"))
+                check();
+        });
+        again->start();
+    }
 }
 
 QString Updater::currentVersion() const
@@ -95,8 +105,9 @@ void Updater::onReleaseReply(QNetworkReply *reply)
 {
     reply->deleteLater();
     if (reply->error() != QNetworkReply::NoError) {
-        // Offline or rate limited: stay quiet, try again next launch.
-        setState(QStringLiteral("idle"));
+        // Offline or rate limited: stay quiet, try again later. Keep an update
+        // that was already found on screen.
+        setState(latest_version.isEmpty() ? QStringLiteral("idle") : QStringLiteral("available"));
         return;
     }
     const QJsonObject rel = QJsonDocument::fromJson(reply->readAll()).object();
