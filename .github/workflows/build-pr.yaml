@@ -5,112 +5,236 @@ on:
     types: [opened, synchronize, reopened]
 
 jobs:
-  build-windows_x64-msys2:
-    name: Build windows msys2 version
+  build-win_x64:
+    name: Build Framelace windows x64 (VC)
     runs-on: windows-latest
-    permissions:
-      contents: write
     env:
+      CC: clang-cl.exe
+      CXX: clang-cl.exe
+      VULKAN_SDK: C:\VulkanSDK\
+      triplet: x64-windows
+      # Upstream's 42bb0d9 is too old: its pinned msys2 pkgconf archive is gone (404).
+      # The local RTX build used a current vcpkg as well.
+      vcpkg_baseline: 693ddcaf46f18fa9db0ace1ff4a1b764630fc626
+      dep_folder: deps
+      libplacebo_tag: v7.387.0
       sdl2_compat_tag: 2.32.74
+      # The runner's CMake 4 refuses old cmake_minimum_required (< 3.5) in ports of
+      # this vcpkg baseline (json-c). Let them configure, and pass it into vcpkg builds.
+      CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+      VCPKG_KEEP_ENV_VARS: CMAKE_POLICY_VERSION_MINIMUM
+
     defaults:
       run:
-        shell: msys2 {0}
+        shell: powershell
+
     steps:
-      - name: Disable autocrlf
-        shell: pwsh
-        run: |
-          git config --global core.autocrlf false
-          git config --global core.eol lf
       - uses: actions/checkout@v7
         with:
-          submodules: recursive
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: mingw64
-          update: true
-          install: git diffutils
-          pacboy: >-
-            ca-certificates:p
-            cc:p
-            cmake:p
-            curl:p
-            fast_float:p
-            fftw:p
-            json-c:p
-            lcms2:p
-            libdovi:p
-            meson:p
-            miniupnpc:p
-            gcc:p
-            nasm:p
-            ninja:p
-            openssl:p
-            opus:p
-            pkgconf:p
-            protobuf:p
-            python:p
-            python-psutil:p
-            python-glad:p
-            python-jinja:p
-            python-pip:p
-            qt6-base:p
-            qt6-declarative:p
-            qt6-svg:p
-            shaderc:p
-            speexdsp:p
-            spirv-cross:p
-            vulkan:p
-            vulkan-headers:p
-            libevent:p
-            
-      - name: Install python protobuf and zip
-        run: |
-          pip install protobuf
-          pacman -S git make unzip zip --noconfirm
+          submodules: 'recursive'
 
-      - name: Build libbplacebo
+      - name: Set vcpkg installed dir
         run: |
-          scripts/build-libplacebo-windows.sh
+          echo "VCPKG_INSTALLED_DIR=${{ github.workspace }}\build\vcpkg_installed" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Setup Vulkan
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $ver = (Invoke-RestMethod -UseBasicParsing -Uri "https://vulkan.lunarg.com/sdk/latest/windows.json").windows
+          echo Version $ver
+          Invoke-WebRequest -UseBasicParsing -Uri "https://sdk.lunarg.com/sdk/download/$ver/windows/vulkansdk-windows-X64-$ver.exe" -OutFile VulkanSDK.exe
+          echo Downloaded
+          .\VulkanSDK.exe --root ${{ env.VULKAN_SDK }}  --accept-licenses --default-answer --confirm-command install
+
+      - name: Set up Ninja
+        run: choco install ninja
+
+      - name: Set up Clang
+        uses: egor-tensin/setup-clang@v2
+        with:
+          version: 18
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # aqtinstall (used by install-qt-action) cannot read the new download.qt.io
+      # layout for Qt 6.12.1; the same fetcher as the local RTX build does.
+      - name: Setup Qt
+        run: |
+          python -m pip install py7zr certifi
+          python scripts\windows-framegen\qt_fetch.py 6.12.1 msvc2022_64 "$env:RUNNER_TEMP\Qt\6.12.1" qtpositioning qtwebchannel qtwebsockets qtserialport qtimageformats
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $qmake = Get-ChildItem -Recurse -Filter qmake.exe "$env:RUNNER_TEMP\Qt" | Select-Object -First 1
+          $prefix = Split-Path (Split-Path $qmake.FullName)
+          echo "Qt prefix $prefix"
+          echo "QT_ROOT_DIR=$prefix" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          echo "Qt6_DIR=$prefix\lib\cmake\Qt6" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          echo "$prefix\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Install pip dependencies
+        run: |
+          ${{ env.pythonLocation }}\python.exe -m pip install --upgrade pip
+          ${{ env.pythonLocation }}\python.exe -m pip install --upgrade setuptools wheel
+          ${{ env.pythonLocation }}\python.exe -m pip install --user --upgrade scons protobuf grpcio-tools pyinstaller
+          ${{ env.pythonLocation }}\python.exe -m pip install --user --upgrade meson
+          ${{ env.pythonLocation }}\python.exe -c 'import google.protobuf; print(google.protobuf.__file__)'
 
       - name: Setup ffmpeg
         run: |
-          curl -LO https://github.com/streetpea/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.0-latest-win64-gpl-shared-9.0.zip
-          unzip ffmpeg-n9.0-latest-win64-gpl-shared-9.0.zip
-          cp -a "ffmpeg-n9.0-latest-win64-gpl-shared-9.0/bin/." /mingw64/bin
-          cp -a "ffmpeg-n9.0-latest-win64-gpl-shared-9.0/include/." /mingw64/include
-          cp -a "ffmpeg-n9.0-latest-win64-gpl-shared-9.0/lib/." /mingw64/lib
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/streetpea/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.0-latest-win64-gpl-shared-9.0.zip" -OutFile ".\ffmpeg-n9.0-latest-win64-gpl-shared-9.0.zip"
+          Expand-Archive -LiteralPath "ffmpeg-n9.0-latest-win64-gpl-shared-9.0.zip" -DestinationPath "."
+          Rename-Item "ffmpeg-n9.0-latest-win64-gpl-shared-9.0" "${{ env.dep_folder }}"
 
-      - name: Build sdl2-compat
+      - name: Setup sdl2-compat
         run: |
-          INSTALL_PREFIX=/mingw64 scripts/build-sdl2-compat.sh .
-          INSTALL_PREFIX=/mingw64 scripts/build-hidapi.sh .
-          cp /mingw64/lib/pkgconfig/sdl2-compat.pc /mingw64/lib/pkgconfig/sdl2.pc
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -UseBasicParsing -Uri https://github.com/libsdl-org/sdl2-compat/releases/download/release-${{ env.sdl2_compat_tag }}/sdl2-compat-${{ env.sdl2_compat_tag }}-win32-x64.zip -OutFile sdl2-compat-${{ env.sdl2_compat_tag }}-win32-x64.zip
+          Expand-Archive -Force -LiteralPath "sdl2-compat-${{ env.sdl2_compat_tag }}-win32-x64.zip" -DestinationPath ".\sdl2-compat-${{ env.sdl2_compat_tag }}-win32-x64"
+          Get-ChildItem -Path ".\sdl2-compat-${{ env.sdl2_compat_tag }}-win32-x64\*" -Include "*.dll" | Copy-Item -Force -Destination "${{ env.dep_folder }}\bin"
+
+      - name: Build SPIRV-Cross
+        run: |
+          git clone https://github.com/KhronosGroup/SPIRV-Cross.git
+          cd SPIRV-Cross
+          cmake `
+          -DCMAKE_BUILD_TYPE=Release `
+          -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}\${{ env.dep_folder }}" `
+          -DSPIRV_CROSS_SHARED=ON `
+          -S . `
+          -B build `
+          -G Ninja
+          cmake --build build --config Release
+          cmake --install build
+
+      # The old shaderc build link is gone; the Vulkan SDK ships shaderc (headers,
+      # import library and DLL) but no shaderc.pc, and libplacebo looks for shaderc only
+      # through pkg-config. Without this file libplacebo builds with no SPIR-V compiler,
+      # every Vulkan device creation fails and the app falls back to OpenGL (no frame gen).
+      - name: Setup shaderc
+        run: |
+          New-Item -ItemType Directory -Force "${{ env.dep_folder }}\bin", "${{ env.dep_folder }}\lib\pkgconfig" | Out-Null
+          cp "${{ env.VULKAN_SDK }}Bin\shaderc_shared.dll" "${{ env.dep_folder }}\bin"
+          $sdk = '${{ env.VULKAN_SDK }}'.TrimEnd('\').Replace('\', '/')
+          @(
+            "prefix=$sdk"
+            'includedir=${prefix}/Include'
+            'libdir=${prefix}/Lib'
+            ''
+            'Name: shaderc'
+            'Description: shaderc from the LunarG Vulkan SDK'
+            'Version: 2025.1'
+            'Cflags: -I${includedir}'
+            'Libs: -L${libdir} -lshaderc_shared'
+          ) | Set-Content -Encoding ascii "${{ env.dep_folder }}\lib\pkgconfig\shaderc.pc"
+
+      - name: Make build directory
+        run: |
+          mkdir build
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgGitCommitId: ${{ env.vcpkg_baseline }}
+          runVcpkgInstall: true
+          vcpkgJsonGlob: "vcpkg.json"
+
+      - name: Build libplacebo
+        run: |
+          git clone --recursive https://github.com/haasn/libplacebo.git
+          cd libplacebo
+          git checkout --recurse-submodules ${{ env.libplacebo_tag }}
+          meson setup `
+          --prefix "${{ github.workspace }}\${{ env.dep_folder }}" `
+          --native-file ../meson.ini `
+          "--pkg-config-path=['${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\lib\pkgconfig','${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}\share\pkgconfig','${{ github.workspace }}\${{ env.dep_folder }}\lib\pkgconfig']" `
+          "--cmake-prefix-path=['${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}', '${{ env.VULKAN_SDK }}', '${{ github.workspace }}\${{ env.dep_folder }}']" `
+          -Dc_args="/I ${{ env.VULKAN_SDK }}Include" `
+          -Dcpp_args="/I ${{ env.VULKAN_SDK }}Include" `
+          -Dc_link_args="/LIBPATH:${{ env.VULKAN_SDK }}Lib" `
+          -Dcpp_link_args="/LIBPATH:${{ env.VULKAN_SDK }}Lib" `
+          -Ddemos=false `
+          -Dshaderc=enabled `
+          ./build
+          ninja -C./build
+          ninja -C./build install
+
+      - name: Apply Patches
+        run: |
+          git apply --ignore-whitespace --verbose --directory=third-party/gf-complete/ scripts/windows-vc/gf-complete.patch
 
       - name: Configure chiaki-ng
         run: |
-          cmake -S . -B build -G "Ninja" -DCMAKE_BUILD_TYPE=Release -DCHIAKI_ENABLE_CLI=OFF
+          cmake `
+          -S . `
+          -B build `
+          -G Ninja `
+          -DCMAKE_TOOLCHAIN_FILE:STRING="${env:VCPKG_ROOT}\scripts\buildsystems\vcpkg.cmake" `
+          -DVCPKG_INSTALLED_DIR="${env:VCPKG_INSTALLED_DIR}" `
+          -DVCPKG_MANIFEST_INSTALL=OFF `
+          -DCMAKE_EXPORT_COMPILE_COMMANDS:BOOL=TRUE `
+          -DCMAKE_BUILD_TYPE=Release `
+          -DCHIAKI_ENABLE_CLI=OFF `
+          -DCHIAKI_GUI_ENABLE_SDL_GAMECONTROLLER=ON `
+          -DCHIAKI_ENABLE_STEAMDECK_NATIVE=OFF `
+          -DPYTHON_EXECUTABLE="${{ env.pythonLocation }}\python.exe" `
+          -DCMAKE_PREFIX_PATH="${{ github.workspace }}\${{ env.dep_folder }};${{ env.VULKAN_SDK }};${{ env.QT_ROOT_DIR }}"
 
       - name: Build chiaki-ng
         run: |
           cmake --build build --config Release --clean-first --target chiaki
-          
-      - name: Deploy chiaki-ng
+
+      # Same as scripts/windows-framegen/build.ps1 deploy: the old fixed DLL list is
+      # stale for this vcpkg baseline, so copy the real import closure found by dumpbin.
+      - name: Prepare Qt deployment package
         run: |
-          ./scripts/deploy-windows-msys2.sh chiaki-ng-Win build/gui/chiaki.exe "${{ github.workspace }}/build/third-party/cpp-steam-tools" /mingw64 gui/src/qml
+          $out = "${{ github.workspace }}\chiaki-ng-Win"
+          $deps = "${{ github.workspace }}\${{ env.dep_folder }}"
+          $vi = "${env:VCPKG_INSTALLED_DIR}\${{ env.triplet }}"
+          New-Item -ItemType Directory $out | Out-Null
+          cp build\gui\chiaki.exe $out
+          cp build\third-party\cpp-steam-tools\cpp-steam-tools.dll $out
+          cp scripts\qtwebengine_import.qml gui\src\qml\
+          cp "$deps\bin\SDL3.dll" $out   # loaded at runtime by sdl2-compat, not an import
+          # deps\bin first so SDL2.dll is sdl2-compat, not vcpkg's SDL2
+          $search = @("$deps\bin", "$vi\bin", "${{ env.VULKAN_SDK }}Bin")
+          $done = @{}
+          $queue = [System.Collections.Queue]::new()
+          Get-ChildItem $out -Include *.exe,*.dll -Recurse | ForEach-Object { $queue.Enqueue($_.FullName) }
+          while ($queue.Count -gt 0) {
+            $f = $queue.Dequeue()
+            if ($done[$f]) { continue }; $done[$f] = $true
+            $imports = (dumpbin /nologo /dependents $f) | Where-Object { $_ -match '^\s+(\S+\.dll)\s*$' } | ForEach-Object { $Matches[1] }
+            foreach ($d in $imports) {
+              if ((Test-Path "$out\$d") -or $d -ieq 'vulkan-1.dll') { continue }   # Vulkan loader comes from the GPU driver
+              foreach ($dir in $search) {
+                if (Test-Path "$dir\$d") { cp "$dir\$d" $out; $queue.Enqueue("$out\$d"); break }
+              }
+            }
+          }
+          Get-ChildItem $out -Filter *.dll | ForEach-Object { echo $_.Name }
+          windeployqt.exe --no-translations --qmldir=gui\src\qml --release "$out\chiaki.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Package chiaki-ng
         run: |
-          CHIAKI_VERSION_MAJOR="$(grep 'CHIAKI_VERSION_MAJOR' CMakeLists.txt | grep -Eo '[0-9]+')"
-          CHIAKI_VERSION_MINOR="$(grep 'CHIAKI_VERSION_MINOR' CMakeLists.txt | grep -Eo '[0-9]+')"
-          CHIAKI_VERSION_PATCH="$(grep 'CHIAKI_VERSION_PATCH' CMakeLists.txt | grep -Eo '[0-9]+')"
-          RELEASE_PACKAGE_FILE="chiaki-ng-win_x64-MSYS2-portable-$CHIAKI_VERSION_MAJOR.$CHIAKI_VERSION_MINOR.$CHIAKI_VERSION_PATCH-test-build-${{ github.sha }}.zip"
-          zip -r $RELEASE_PACKAGE_FILE chiaki-ng-Win
-          echo "RELEASE_PACKAGE_PATH=${RELEASE_PACKAGE_FILE}" >> $GITHUB_ENV
+          $CHIAKI_VERSION_MAJOR = (Select-String -Path .\CMakeLists.txt -Pattern 'set\(CHIAKI_VERSION_MAJOR ([0-9]+)\)') | %{$_.Matches.Groups[1].value}
+          $CHIAKI_VERSION_MINOR = (Select-String -Path .\CMakeLists.txt -Pattern 'set\(CHIAKI_VERSION_MINOR ([0-9]+)\)') | %{$_.Matches.Groups[1].value}
+          $CHIAKI_VERSION_PATCH = (Select-String -Path .\CMakeLists.txt -Pattern 'set\(CHIAKI_VERSION_PATCH ([0-9]+)\)') | %{$_.Matches.Groups[1].value}
+          $RELEASE_PACKAGE_FILE = "framelace-windows-x64-portable.zip"
+          Compress-Archive chiaki-ng-Win $RELEASE_PACKAGE_FILE
+          $release_filepath = Get-ChildItem $RELEASE_PACKAGE_FILE | %{$_[0].FullName}
+          echo "RELEASE_PACKAGE_PATH=$release_filepath" | Out-File -FilePath $Env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Upload chiaki-ng Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: chiaki-ng-win_x64-MSYS2-Release-portable.zip
+          name: framelace-windows-x64-portable.zip
           path: ${{ env.RELEASE_PACKAGE_PATH }}
           if-no-files-found: error
           retention-days: 7
@@ -118,14 +242,14 @@ jobs:
       - name: Compile .ISS to .EXE Installer
         uses: Minionguyjpro/Inno-Setup-Action@v1.2.9
         with:
-          path: "scripts/chiaki-ng.iss"
+          path: "scripts/framelace.iss"
           options: /O+
 
       - name: Upload chiaki-ng Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: chiaki-ng-win_x64-MSYS2-Release-installer.exe
-          path: chiaki-ng-windows-installer.exe
+          name: framelace-setup.exe
+          path: framelace-setup.exe
           if-no-files-found: error
           retention-days: 7
 

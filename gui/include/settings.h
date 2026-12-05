@@ -530,9 +530,19 @@ class Settings : public QObject
 		void SetFrameGenBufferMs(int ms) { settings.setValue("settings/framegen_buffer_ms", qBound(0, ms, 50)); }
 		// Optical flow quality: 0 = high (slow), 1 = balanced (medium), 2 = fast.
 		int GetFrameGenQuality() const { return qBound(0, settings.value("settings/framegen_quality", 0).toInt(), 2); }
+		// false until the user (or the automatic step-down) picks a quality
+		bool HasFrameGenQuality() const { return settings.contains("settings/framegen_quality"); }
 		void SetFrameGenQuality(int quality) { settings.setValue("settings/framegen_quality", qBound(0, quality, 2)); }
 		// macOS display refresh while streaming with frame generation: 0 = automatic
 		// (120 Hz when the display has it, else 60 Hz), 60 or 120.
+		// Frame generation multiplier: 2 = one generated frame per stream frame (30 -> 60),
+		// 4 = three (30 -> 120, needs a 120/240 Hz display). CHIAKI_FG_X overrides.
+		int GetFrameGenMultiplier() const {
+			const int env = qEnvironmentVariableIntValue("CHIAKI_FG_X");
+			const int x = env > 0 ? env : settings.value("settings/framegen_multiplier", 2).toInt();
+			return x == 4 ? 4 : 2;
+		}
+		void SetFrameGenMultiplier(int x) { settings.setValue("settings/framegen_multiplier", x == 4 ? 4 : 2); }
 		int GetFrameGenDisplayHz() const { const int hz = settings.value("settings/framegen_display_hz", 0).toInt(); return hz == 60 || hz == 120 ? hz : 0; }
 		void SetFrameGenDisplayHz(int hz) { settings.setValue("settings/framegen_display_hz", hz == 60 || hz == 120 ? hz : 0); }
 		void SetPlaceboFrameMixer(PlaceboFrameMixer frame_mixer);

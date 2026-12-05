@@ -12,6 +12,14 @@
 #include "macDisplayRate.h"
 #include "macVsync.h"
 #endif
+#ifdef Q_OS_WIN
+#include "winVsync.h"
+#include "winDisplayRate.h"
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 #include <qpa/qplatformnativeinterface.h>
 
@@ -572,6 +580,108 @@ struct DeferredSwapTask
     qint64 present_submit_interval_us = 0;
 };
 
+#ifdef Q_OS_WIN
+// Frame generation wake-ups on Windows. The QTimer path (GUI thread timer, then
+// update() on the GUI thread, then the render thread) came 9-34 ms late at p99
+// while the render itself took ~1 ms, so images missed their vblank. This
+// thread sleeps on a high-resolution waitable timer, spins the last stretch
+// and asks the render thread for a render directly (requestFgRender).
+class FgTickThread final : public QThread
+{
+public:
+    explicit FgTickThread(QmlMainWindow *owner) : owner(owner)
+    {
+        timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+        if (!timer)
+            timer = CreateWaitableTimerW(nullptr, FALSE, nullptr);
+        wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    }
+    ~FgTickThread() override
+    {
+        if (timer)
+            CloseHandle(timer);
+        if (wake)
+            CloseHandle(wake);
+    }
+    bool usable() const { return timer && wake; }
+
+    void arm(qint64 due_us)
+    {
+        {
+            // Latest request wins: fgProcessDue always asks for its earliest
+            // pending event, and only when that changes. Keeping an older,
+            // earlier target instead lost the newer one (no wake-up until the
+            // next stream frame, up to 33 ms late).
+            std::lock_guard<std::mutex> lock(mutex);
+            target_us = due_us;
+            armed = true;
+        }
+        SetEvent(wake);
+    }
+
+    void stopThread()
+    {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            stopping = true;
+        }
+        SetEvent(wake);
+    }
+
+protected:
+    void run() override
+    {
+        for (;;) {
+            qint64 target = 0;
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                if (stopping)
+                    return;
+                if (armed)
+                    target = target_us;
+            }
+            if (target == 0) {
+                WaitForSingleObject(wake, INFINITE);
+                continue;
+            }
+            const qint64 now = static_cast<qint64>(chiaki_time_now_monotonic_us());
+            const qint64 left = target - now;
+            if (left > 1500) {
+                // Sleep until ~1 ms before, waking early if re-armed.
+                LARGE_INTEGER rel;
+                rel.QuadPart = -static_cast<LONGLONG>((left - 1000) * 10); // 100 ns units, relative
+                SetWaitableTimer(timer, &rel, 0, nullptr, nullptr, FALSE);
+                HANDLE hs[2] = { wake, timer };
+                WaitForMultipleObjects(2, hs, FALSE, INFINITE);
+                continue;
+            }
+            if (left > 0) {
+                SwitchToThread();
+                continue;
+            }
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                if (stopping)
+                    return;
+                if (!armed || target_us != target)
+                    continue;
+                armed = false;
+            }
+            owner->requestFgRender();
+        }
+    }
+
+private:
+    QmlMainWindow *owner;
+    std::mutex mutex;
+    HANDLE timer = nullptr;
+    HANDLE wake = nullptr;
+    qint64 target_us = 0;
+    bool armed = false;
+    bool stopping = false;
+};
+#endif
+
 class DeferredSwapThread final : public QThread
 {
 public:
@@ -694,6 +804,23 @@ static bool detailedVerboseTelemetryEnabled()
 #define CHIAKI_NOISY_DEBUG() if (!detailedVerboseTelemetryEnabled()) {} else qCDebug(chiakiGui)
 
 static std::atomic<uint64_t> placebo_verbose_log_quiet_until_us{0};
+// libplacebo errors since the last reset, so a Vulkan fallback can say why it happened
+static std::mutex placebo_errors_mutex;
+static QStringList placebo_errors;
+
+static void placebo_errors_reset()
+{
+    std::lock_guard<std::mutex> lock(placebo_errors_mutex);
+    placebo_errors.clear();
+}
+
+static QString placebo_errors_take()
+{
+    std::lock_guard<std::mutex> lock(placebo_errors_mutex);
+    const QString joined = placebo_errors.join(QStringLiteral("; "));
+    placebo_errors.clear();
+    return joined;
+}
 
 void QmlMainWindow::armQuickNeedSync(const char *reason)
 {
@@ -2273,6 +2400,11 @@ static void placebo_log_cb(void *user, pl_log_level level, const char *msg)
     case PL_LOG_ERR:
     case PL_LOG_FATAL:
         qCCritical(chiakiGui).noquote() << "[libplacebo]" << msg;
+        {
+            std::lock_guard<std::mutex> lock(placebo_errors_mutex);
+            if (placebo_errors.size() < 4)
+                placebo_errors.append(QString::fromUtf8(msg));
+        }
         break;
     }
 }
@@ -2660,6 +2792,14 @@ QmlMainWindow::~QmlMainWindow()
         delete buffered_pace_thread;
         buffered_pace_thread = nullptr;
     }
+#ifdef Q_OS_WIN
+    if (fg_tick_thread) {
+        fg_tick_thread->stopThread();
+        fg_tick_thread->wait();
+        delete fg_tick_thread;
+        fg_tick_thread = nullptr;
+    }
+#endif
     if (present_pace_thread) {
         present_pace_thread->stopThread();
         present_pace_thread->wait();
@@ -5025,6 +5165,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
     auto fallbackToOpenGL = [&](const QString &reason) {
         qCWarning(chiakiGui) << "Vulkan renderer initialization failed, falling back to OpenGL:" << reason;
         pending_renderer_fallback_reason = reason;
+        renderer_fallback_log_reason = reason;
         // Vulkan was given up on without a crash, so the next launch shouldn't count this one
         settings->SetVulkanStartupPending(false);
         settings->Sync();
@@ -5180,9 +5321,61 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
             if (!vulkan_params.device)
                 qCWarning(chiakiGui) << "CHIAKI_VULKAN_DEVICE: no device matches" << vk_device_name << "- using default";
         }
+#if !defined(Q_OS_MACOS)
+        // Laptops with a second GPU (e.g. Radeon 780M + RTX 4060): Windows
+        // may hand a new exe the integrated GPU, which has no optical flow
+        // engine. With frame generation on, use the GPU that has it.
+        if (framegen_requested && !vulkan_params.device) {
+            auto enum_devs = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(
+                placebo_vk_inst->get_proc_addr(placebo_vk_inst->instance, "vkEnumeratePhysicalDevices"));
+            auto get_props = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
+                placebo_vk_inst->get_proc_addr(placebo_vk_inst->instance, "vkGetPhysicalDeviceProperties"));
+            auto enum_exts = reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(
+                placebo_vk_inst->get_proc_addr(placebo_vk_inst->instance, "vkEnumerateDeviceExtensionProperties"));
+            uint32_t n = 0;
+            if (enum_devs && get_props && enum_exts && enum_devs(placebo_vk_inst->instance, &n, nullptr) == VK_SUCCESS && n > 1) {
+                std::vector<VkPhysicalDevice> devs(n);
+                enum_devs(placebo_vk_inst->instance, &n, devs.data());
+                for (VkPhysicalDevice d : devs) {
+                    uint32_t ext_n = 0;
+                    if (enum_exts(d, nullptr, &ext_n, nullptr) != VK_SUCCESS)
+                        continue;
+                    std::vector<VkExtensionProperties> exts(ext_n);
+                    if (enum_exts(d, nullptr, &ext_n, exts.data()) != VK_SUCCESS)
+                        continue;
+                    const bool has_of = std::any_of(exts.begin(), exts.end(), [](const VkExtensionProperties &e) {
+                        return std::strcmp(e.extensionName, FrameInterpolator::requiredExtension()) == 0;
+                    });
+                    if (has_of) {
+                        VkPhysicalDeviceProperties p;
+                        get_props(d, &p);
+                        vulkan_params.device = d;
+                        qCInfo(chiakiGui) << "Frame generation: using" << p.deviceName << "(optical flow engine)";
+                        break;
+                    }
+                }
+                if (!vulkan_params.device)
+                    qCInfo(chiakiGui) << "Frame generation: no optical flow engine; libplacebo picks the GPU (discrete first), compute optical flow";
+            }
+        }
+#endif
+        placebo_errors_reset();
         placebo_vulkan = pl_vulkan_create(placebo_log, &vulkan_params);
+#if !defined(Q_OS_MACOS)
+        if (!placebo_vulkan && framegen_requested) {
+            // The optical flow extras made device creation fail: keep Vulkan
+            // and create the device as upstream does (compute frame generation).
+            qCWarning(chiakiGui) << "Vulkan device with optical flow failed, retrying without it";
+            vulkan_params.num_opt_extensions = 4;
+            vulkan_params.extra_queues = VK_QUEUE_VIDEO_DECODE_BIT_KHR;
+            vulkan_params.features = nullptr;
+            placebo_vulkan = pl_vulkan_create(placebo_log, &vulkan_params);
+        }
+#endif
         if (!placebo_vulkan) {
-            fallbackToOpenGL(QStringLiteral("Failed to create Vulkan device"));
+            const QString errors = placebo_errors_take();
+            fallbackToOpenGL(errors.isEmpty() ? QStringLiteral("Failed to create Vulkan device")
+                                              : QStringLiteral("Failed to create Vulkan device: ") + errors);
         } else {
 
 #define GET_PROC(name_) { \
@@ -5228,6 +5421,27 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
         if (framegen_requested) {
             frame_interp = FrameInterpolator::create(placebo_log, placebo_vulkan, settings->GetFrameGenQuality());
             fg_buffer_us = settings->GetFrameGenBufferMs() * 1000;
+#ifdef Q_OS_WIN
+            // Default quality by GPU while the user has not picked one: the RTX
+            // optical flow engine runs High in ~6 ms; the compute flow on other
+            // GPUs costs more (Radeon 780M at High: 12 ms), so an integrated GPU
+            // starts at Fast and a discrete one at Balanced. macOS unchanged.
+            if (frame_interp && frame_interp->usesComputeFlow() && !settings->HasFrameGenQuality()) {
+                const bool integrated = vk_device_props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+                const int q = integrated ? 2 : 1;
+                frame_interp->setQuality(q);
+                // Save it so Settings shows the level in use (queued: the backend
+                // that stores it is connected after this runs).
+                QMetaObject::invokeMethod(this, [this, q]() { emit frameGenQualityDefaulted(q); }, Qt::QueuedConnection);
+                qCInfo(chiakiGui) << "Frame generation: compute optical flow on" << vk_device_props.deviceName
+                                  << (integrated ? "(integrated), default quality Fast" : "(discrete), default quality Balanced");
+            }
+#endif
+            fg_mid_count = settings->GetFrameGenMultiplier() == 4 ? 3 : 1;
+            if (frame_interp) {
+                frame_interp->setMidCount(fg_mid_count);
+                qCInfo(chiakiGui) << "Frame generation multiplier" << (fg_mid_count + 1) << "x";
+            }
             qCInfo(chiakiGui) << "Frame generation" << (frame_interp ? "enabled" : "unavailable on this device");
         }
         }
@@ -5294,6 +5508,15 @@ renderer_backend_ready:
 
     buffered_pace_thread = new BufferedPlaybackPacerThread(this);
     buffered_pace_thread->start();
+#ifdef Q_OS_WIN
+    fg_tick_thread = new FgTickThread(this);
+    if (fg_tick_thread->usable()) {
+        fg_tick_thread->start(QThread::TimeCriticalPriority);
+    } else {
+        delete fg_tick_thread;
+        fg_tick_thread = nullptr;
+    }
+#endif
 
     present_pace_thread = new DeferredPresentPacerThread(this);
     present_pace_thread->start();
@@ -5313,6 +5536,15 @@ renderer_backend_ready:
     connect(this, &QWindow::screenChanged, this, [this](QScreen *) {
         if (session && frame_interp) {
             const QString m = macDisplayRateRestore();
+            if (!m.isEmpty())
+                qCInfo(chiakiGui).noquote() << m;
+            matchDisplayRate();
+        }
+    });
+#elif defined(Q_OS_WIN)
+    connect(this, &QWindow::screenChanged, this, [this](QScreen *) {
+        if (session && frame_interp) {
+            const QString m = winDisplayRateRestore();
             if (!m.isEmpty())
                 qCInfo(chiakiGui).noquote() << m;
             matchDisplayRate();
@@ -5346,6 +5578,16 @@ renderer_backend_ready:
             macVsyncStop();
             fg_vsync_period_us = 0;
             const QString m = macDisplayRateRestore();
+            if (!m.isEmpty())
+                qCInfo(chiakiGui).noquote() << m;
+        }
+#elif defined(Q_OS_WIN)
+        // Frame generation paces onto vblanks; a 240 Hz refresh is too short for that (see winDisplayRate.h).
+        if (s && frame_interp)
+            matchDisplayRate();
+        else if (!s) {
+            fg_vsync_period_us = 0;
+            const QString m = winDisplayRateRestore();
             if (!m.isEmpty())
                 qCInfo(chiakiGui).noquote() << m;
         }
@@ -5621,6 +5863,28 @@ void QmlMainWindow::update()
     }
 
     last_render_dispatch_us.storeRelease(static_cast<qint64>(chiaki_time_now_monotonic_us()));
+    QMetaObject::invokeMethod(quick_render, std::bind(&QmlMainWindow::render, this));
+}
+
+void QmlMainWindow::requestFgRender()
+{
+    // Any thread. Skips the GUI thread unless the QML scene needs a sync first.
+    if (render_backend != RenderBackend::Vulkan || quick_need_sync.loadAcquire() != 0 ||
+            vulkan_device_lost.loadAcquire() != 0) {
+        scheduleUpdate(true, UpdateRequestReason::PendingFrame);
+        return;
+    }
+    {
+        QMutexLocker locker(&render_schedule_mutex);
+        if (render_scheduled) {
+            fg_direct_render_pending.storeRelease(1); // finalize_render dispatches it
+            return;
+        }
+        render_scheduled = true;
+    }
+    const qint64 now_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
+    last_schedule_update_us.storeRelease(now_us);
+    last_render_dispatch_us.storeRelease(now_us);
     QMetaObject::invokeMethod(quick_render, std::bind(&QmlMainWindow::render, this));
 }
 
@@ -6642,6 +6906,12 @@ void QmlMainWindow::handleVulkanRendererFallback(const QString &title, const QSt
 
 void QmlMainWindow::scheduleFrameGenTick(qint64 due_us)
 {
+#ifdef Q_OS_WIN
+    if (fg_tick_thread) {
+        fg_tick_thread->arm(due_us);
+        return;
+    }
+#endif
     // The timer lives on the GUI thread; the render it triggers runs fgProcessDue.
     QMetaObject::invokeMethod(this, [this, due_us]() {
         const qint64 now_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
@@ -6666,6 +6936,21 @@ void QmlMainWindow::matchDisplayRate()
     qCInfo(chiakiGui).noquote() << QStringLiteral("[display] vblank pacing %1").arg(vs ? QStringLiteral("on") : QStringLiteral("unavailable"));
     setRefreshRate(hz > 0.0 ? hz : (screen() ? screen()->refreshRate() : 60.0));
 }
+#elif defined(Q_OS_WIN)
+void QmlMainWindow::matchDisplayRate()
+{
+    double hz = 0.0;
+    const double want_hz = settings ? settings->GetFrameGenDisplayHz() : 0;
+    // Frame gen output: 60 fps at 2x, 120 fps at 4x (from a 30 fps stream).
+    const double out_fps = 30.0 * (fg_mid_count + 1);
+    const QString m = winDisplayRateMatch(reinterpret_cast<void *>(winId()), out_fps, want_hz, &hz);
+    if (!m.isEmpty())
+        qCInfo(chiakiGui).noquote() << m;
+    fg_vsync_period_us = 0;
+    qCInfo(chiakiGui).noquote() << QStringLiteral("[display] vblank pacing %1")
+        .arg(present_vsync_enabled ? QStringLiteral("on (DWM)") : QStringLiteral("off: VSync is off"));
+    setRefreshRate(hz > 0.0 ? hz : (screen() ? screen()->refreshRate() : 60.0));
+}
 #endif
 
 // Frame generation's 60 fps is only even on a 60 Hz display (one image per
@@ -6675,6 +6960,10 @@ void QmlMainWindow::setRefreshRate(double hz)
     bool ok = hz <= 0.0 || std::fabs(hz - 60.0) <= 0.5;
 #ifdef Q_OS_MACOS
     ok = ok || std::fabs(hz - 120.0) <= 0.6; // vblank pacing: every 2nd refresh
+#endif
+#ifdef Q_OS_WIN
+    // vblank pacing (needs VSync): every n-th refresh of a 120/180/240 Hz display
+    ok = ok || (hz > 61.0 && std::fabs(hz / 60.0 - std::round(hz / 60.0)) * 60.0 <= 0.6);
 #endif
     qCInfo(chiakiGui).noquote() << QStringLiteral("[display] refresh %1 Hz%2").arg(hz, 0, 'f', 2)
         .arg(ok ? QString() : QStringLiteral(": not 60 Hz, frame gen pacing will be uneven (set the display to 60 Hz)"));
@@ -6689,6 +6978,8 @@ void QmlMainWindow::fgReset()
     pl_unmap_avframe(gpu, &fg_pending_real);
     fg_pending_real = {};
     fg_has_pending_real = false;
+    fg_mids_left = 0;
+    fg_mid_index = 0;
     pl_unmap_avframe(gpu, &fg_shown);
     fg_shown = {};
     fg_showing_mid = false;
@@ -6732,6 +7023,7 @@ void QmlMainWindow::fgUpdateOverlayStats(qint64 now_us)
 
 void QmlMainWindow::fgPushFrame(const struct pl_frame &frame, qint64 now_us, qint64 in_us)
 {
+    bool catch_up = false;
     if (fg_last_frame_us > 0) {
         const double dt_ms = (now_us - fg_last_frame_us) / 1000.0;
         if (dt_ms > 5.0 && dt_ms < 100.0)
@@ -6740,15 +7032,43 @@ void QmlMainWindow::fgPushFrame(const struct pl_frame &frame, qint64 now_us, qin
         const double stream_ms = stream_configured_frame_interval_ms > 0.0 ? stream_configured_frame_interval_ms : 33.333;
         if (dt_ms >= stream_ms * 1.5 && dt_ms < 250.0)
             fg_stat_stream_lost += static_cast<quint64>(std::lround(dt_ms / stream_ms)) - 1;
+#ifdef Q_OS_WIN
+        // Input holes: the console's frames sometimes reach the decoder 90-140 ms
+        // late and then arrive in a burst (measured; pings clean, decode 0.3 ms).
+        // Played at the normal pace the burst left the picture ~100 ms behind
+        // until a drain or resync skipped frames later: a second hitch. Instead,
+        // when a frame arrives far too early right after a hole while an older one
+        // is still queued, drop the queued frames and show the newest one at once:
+        // one jump, latency back to normal straight away.
+        if (dt_ms >= stream_ms * 1.5 && dt_ms < 250.0)
+            fg_hole_until_us = now_us + 300000;
+        catch_up = now_us < fg_hole_until_us && dt_ms < stream_ms * 0.4 && !fg_queue.empty();
+#endif
     }
     fg_last_frame_us = now_us;
+    if (catch_up) {
+        for (auto &q : fg_queue) {
+            pl_unmap_avframe(placeboGpu(), &q.frame);
+            fg_stat_skipped++;
+        }
+        fg_queue.clear();
+        fg_next_slot_us = 0;
+        fg_last_due_us = 0;
+        fg_behind = 0;
+        fg_drain = true; // show this frame without a generated frame before it
+        fg_stat_catch_up++;
+    }
 
     const qint64 interval_us = static_cast<qint64>(fg_interval_ms * 1000.0);
     qint64 due = now_us + fg_buffer_us;
     bool vs_pacing = false;
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
     int64_t vb = 0, per = 0;
+#ifdef Q_OS_MACOS
     vs_pacing = present_vsync_enabled && macVsyncGet(&vb, &per);
+#else
+    vs_pacing = present_vsync_enabled && render_backend == RenderBackend::Vulkan && winVsyncGet(&vb, &per);
+#endif
 #endif
     // Safety net: frames keep arriving but none reaches the screen (each is
     // dropped by the queue limit before it is due). Restart the timeline.
@@ -6784,13 +7104,13 @@ void QmlMainWindow::fgPushFrame(const struct pl_frame &frame, qint64 now_us, qin
         fg_queue.pop_front();
         fg_stat_skipped++;
     }
-    // VSync pacing (macOS): give the mid frame its own vblank and submit it
+    // VSync pacing (macOS, Windows): give the mid frame its own vblank and submit it
     // fg_lead_us before it (time for interpolation + render on the GPU); the
     // real frame takes the next vblank. Consecutive frames get consecutive
     // vblanks, so arrival jitter no longer decides which refresh shows an image.
     qint64 slot_us = 0;
     bool gap = false;
-#ifdef Q_OS_MACOS
+#if defined(Q_OS_MACOS) || defined(Q_OS_WIN)
     if (vs_pacing) {
         auto snap_up = [&](qint64 t) { // first vblank at or after t
             const qint64 d = t - vb;
@@ -6805,13 +7125,15 @@ void QmlMainWindow::fgPushFrame(const struct pl_frame &frame, qint64 now_us, qin
         // One image per 60 fps slot: every refresh at 60 Hz, every second one
         // at 120 Hz. The finer 120 Hz grid lets an image start up to 8 ms
         // sooner and a missed refresh costs 8 ms instead of 17.
-        const qint64 img_us = static_cast<qint64>(qBound(4.0, fg_interval_ms * 0.5, 30.0) * 1000.0);
+        const qint64 img_us = static_cast<qint64>(qBound(4.0, fg_interval_ms / (fg_mid_count + 1), 30.0) * 1000.0);
         const qint64 step = per * qMax<qint64>(1, (img_us + per / 2) / per);
         const qint64 ideal = snap_up(now_us + fg_buffer_us + fg_lead_us);
         qint64 v = ideal;
         if (fg_next_slot_us > 0 && fg_next_slot_us > now_us - 100000) {
             const qint64 next = snap_near(fg_next_slot_us);
-            if (next - ideal > 2 * step) {
+            // Thresholds in stream frames: 2x has two images per frame (step = half), 4x four.
+            const qint64 frame_step = (fg_mid_count + 1) * step;
+            if (next - ideal > frame_step) {
                 // A burst after a stream stall pushed the slot timeline ahead
                 // of real time. Left alone it never comes back: every frame
                 // takes the next slot, the queue limit drops frames before they
@@ -6829,7 +7151,7 @@ void QmlMainWindow::fgPushFrame(const struct pl_frame &frame, qint64 now_us, qin
             } else if (ideal <= next) {
                 v = next;
                 // Later than needed: a stream hiccup or burst left extra latency.
-                fg_behind = next - ideal >= step ? fg_behind + 1 : 0;
+                fg_behind = next - ideal >= frame_step / 2 ? fg_behind + 1 : 0;
             } else {
                 gap = ideal > next; // the frame came too late for its slot
                 fg_behind = 0;
@@ -6845,7 +7167,7 @@ void QmlMainWindow::fgPushFrame(const struct pl_frame &frame, qint64 now_us, qin
         due = v - fg_lead_us;
         fg_vsync_period_us = step;
         fg_vblank_us = per;
-        fg_next_slot_us = v + 2 * step;
+        fg_next_slot_us = v + (fg_mid_count + 1) * step;
     }
 #endif
     fg_queue.push_back({frame, due, in_us, slot_us, gap});
@@ -6860,13 +7182,29 @@ bool QmlMainWindow::fgProcessDue(qint64 now_us)
     const bool one_per_render = present_vsync_enabled;
     bool advanced = false;
     constexpr qint64 slack_us = 1000; // timers fire up to ~1 ms early/late
-    const qint64 half_us = static_cast<qint64>(qBound(4.0, fg_interval_ms * 0.5, 30.0) * 1000.0);
+    // One displayed image's time: half a stream frame at 2x, a quarter at 4x.
+    const qint64 half_us = static_cast<qint64>(qBound(4.0, fg_interval_ms / (fg_mid_count + 1), 30.0) * 1000.0);
     // VSync pacing: the GPU work (interpolation) starts fg_lead_us before the
     // image's vblank, but the present must not go out more than one refresh
     // early or FIFO shows it on an earlier vblank. At 120 Hz the GPU needs
     // longer than a refresh, so the image is computed, then held and
     // presented present_lead_us before its vblank.
-    const qint64 present_lead_us = fg_vblank_us > 0 ? qMin<qint64>(fg_lead_us, fg_vblank_us - 2000) : fg_lead_us;
+    // Above ~170 Hz one refresh minus 2 ms leaves too little time for the final
+    // render (2.2 ms at 240 Hz) and images miss their vblank. There every image
+    // goes out k refreshes early instead: FIFO shows each one refresh earlier
+    // than its slot, the same for all, so the spacing stays even.
+    qint64 present_lead_us = fg_lead_us;
+    if (fg_vblank_us > 0) {
+        const qint64 k = fg_vblank_us < 6000 ? (6000 + fg_vblank_us - 1) / fg_vblank_us : 1;
+        present_lead_us = qMin<qint64>(fg_lead_us, k * fg_vblank_us - 2000);
+    }
+    // How late after its due time a wake-up got here (timer + GUI thread + render thread).
+    if (fg_tick_scheduled_us > 0 && now_us >= fg_tick_scheduled_us && fg_tick_measured_us != fg_tick_scheduled_us) {
+        fg_tick_measured_us = fg_tick_scheduled_us;
+        fg_last_tick_late_us = now_us - fg_tick_scheduled_us;
+        if (fg_tick_late_us.size() < 4096)
+            fg_tick_late_us.push_back(static_cast<float>(fg_last_tick_late_us) / 1000.0f);
+    }
     for (;;) {
         if (fg_hold_until_us > 0) {
             if (now_us + slack_us < fg_hold_until_us)
@@ -6879,6 +7217,26 @@ bool QmlMainWindow::fgProcessDue(qint64 now_us)
             }
             if (fg_showing_mid)
                 fg_mid_shown_us = now_us;
+            advanced = true;
+            if (one_per_render)
+                break;
+            continue;
+        }
+        if (fg_mids_left > 0) {
+            // 4x: the next generated frame of this pair
+            if (now_us + slack_us < fg_next_mid_due_us)
+                break;
+            fg_mids_left--;
+            fg_mid_index++;
+            fg_showing_mid = true;
+            meas_new_image = true;
+            // Lag and miss checks measure against this frame's own due time
+            // (left at the first generated frame's, every later one looked late
+            // and drained the queue).
+            fg_shown_due_us = fg_next_mid_due_us;
+            fg_stat_mid++;
+            fg_win_mid++;
+            fg_next_mid_due_us += fg_vsync_period_us > 0 ? fg_vsync_period_us : half_us;
             advanced = true;
             if (one_per_render)
                 break;
@@ -6918,13 +7276,23 @@ bool QmlMainWindow::fgProcessDue(qint64 now_us)
         // Still interpolate when draining (keeps the interpolator's history
         // in step), but show the real frame now instead of mid + real.
         const bool drain = fg_drain && a;
-        if (frame_interp && frame_interp->interpolate(a, &next.frame) && !drain) {
+        const qint64 interp_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
+        const bool interpolated = frame_interp && frame_interp->interpolate(a, &next.frame);
+        fgTimePhase(fg_t_interp_ms, interp_begin_us);
+        if (interpolated && !drain) {
             fg_shown_due_us = next.due_us;
             fg_pending_real = next.frame;
             fg_pending_real_in_us = next.in_us;
             fg_has_pending_real = true;
+            // Generated frames take this frame's first fg_mid_count slots, the real frame the next.
+            const qint64 later_lead_us = qMin<qint64>(present_lead_us, 6000);
             fg_real_due_us = next.slot_us > 0
-                ? next.slot_us + fg_vsync_period_us - qMin<qint64>(present_lead_us, 6000)
+                ? next.slot_us + fg_mid_count * fg_vsync_period_us - later_lead_us
+                : qMax(next.due_us, now_us) + fg_mid_count * half_us;
+            fg_mid_index = 0;
+            fg_mids_left = fg_mid_count - 1;
+            fg_next_mid_due_us = next.slot_us > 0
+                ? next.slot_us + fg_vsync_period_us - later_lead_us
                 : qMax(next.due_us, now_us) + half_us;
             meas_gap_expected = next.gap;
             fg_showing_mid = true;
@@ -6943,12 +7311,13 @@ bool QmlMainWindow::fgProcessDue(qint64 now_us)
             if (next.slot_us > 0) {
                 // Only the real frame takes this frame's two slots' first one;
                 // pull what follows one vblank earlier (no repeated slot).
+                const qint64 pull_us = fg_mid_count * fg_vsync_period_us;
                 fg_next_slot_us = next.slot_us + fg_vsync_period_us;
                 for (auto &q : fg_queue) {
                     if (q.slot_us > 0) {
-                        q.slot_us -= fg_vsync_period_us;
-                        q.due_us -= fg_vsync_period_us;
-                        fg_next_slot_us = q.slot_us + 2 * fg_vsync_period_us;
+                        q.slot_us -= pull_us;
+                        q.due_us -= pull_us;
+                        fg_next_slot_us = q.slot_us + (fg_mid_count + 1) * fg_vsync_period_us;
                     }
                 }
                 meas_gap_expected = next.gap;
@@ -6980,6 +7349,8 @@ bool QmlMainWindow::fgProcessDue(qint64 now_us)
     qint64 next_due = 0;
     if (fg_hold_until_us > 0)
         next_due = fg_hold_until_us;
+    else if (fg_mids_left > 0)
+        next_due = fg_next_mid_due_us;
     else if (fg_has_pending_real)
         next_due = fg_real_due_us;
     else if (!fg_queue.empty())
@@ -6991,6 +7362,14 @@ bool QmlMainWindow::fgProcessDue(qint64 now_us)
         scheduleFrameGenTick(next_due);
     }
     return advanced;
+}
+
+void QmlMainWindow::fgTimePhase(std::vector<float> &v, qint64 begin_us)
+{
+    // Frame gen only, render thread only: how long each step of a present took.
+    if (!frame_interp || v.size() >= 4096)
+        return;
+    v.push_back(static_cast<float>(static_cast<qint64>(chiaki_time_now_monotonic_us()) - begin_us) / 1000.0f);
 }
 
 static double measPercentile(std::vector<float> &v, double q)
@@ -7016,7 +7395,7 @@ void QmlMainWindow::measPresented(qint64 present_us, bool deferred)
     if (meas_new_image && frame_interp && present_vsync_enabled && fg_shown_due_us > 0 && present_us > fg_shown_due_us) {
         // Normal lag (render + GPU + wait for vblank) is under a refresh; a
         // full FIFO adds one more. Drain one slot when it stays above ~1.1.
-        const double slot_us = (stream_configured_frame_interval_ms > 0.0 ? stream_configured_frame_interval_ms : 33.333) * 500.0;
+        const double slot_us = (stream_configured_frame_interval_ms > 0.0 ? stream_configured_frame_interval_ms : 33.333) * 1000.0 / (fg_mid_count + 1);
         const double lag_us = qMin<double>(present_us - fg_shown_due_us, 100000.0);
         fg_lag_ema_us = fg_lag_ema_us * 0.9 + lag_us * 0.1;
         if (!fg_drain && fg_lag_ema_us > slot_us * 1.1) {
@@ -7035,14 +7414,39 @@ void QmlMainWindow::measPresented(qint64 present_us, bool deferred)
         if (frame_interp && fg_vsync_period_us > 0 && meas_last_image_us > 0 && present_us > meas_last_image_us) {
             const qint64 gap_us = present_us - meas_last_image_us;
             const qint64 floor_us = qMax<qint64>(5000, fg_lead_floor_us);
-            if (gap_us > fg_vsync_period_us + fg_vblank_us / 2 && gap_us < 250000 && !meas_gap_expected) {
+            // Half a refresh is the miss threshold, but at least 6 ms: at 240 Hz
+            // (2 ms) the swap call's own jitter on Windows (0.5-8 ms) looked like
+            // misses and pushed the lead, and so the latency, to its 26 ms cap.
+            // A real miss there costs one 4 ms refresh.
+#ifdef Q_OS_WIN
+            // At 4x an image lasts two 240 Hz refreshes (8.3 ms): one refresh late
+            // (4.2 ms) is a visible slip, so the margin is 40% of the image step
+            // there, still 6 ms at 2x.
+            const qint64 miss_margin_us = qMax<qint64>(fg_vblank_us / 2, qMin<qint64>(6000, fg_vsync_period_us * 2 / 5));
+#else
+            const qint64 miss_margin_us = fg_vblank_us / 2; // macOS: unchanged
+#endif
+#ifdef Q_OS_WIN
+            // Misses during an input hole are the stream's, not the GPU's: no lead raise.
+            const bool in_hole = present_us < fg_hole_until_us;
+#else
+            const bool in_hole = false;
+#endif
+            if (gap_us > fg_vsync_period_us + miss_margin_us && gap_us < 250000 && !meas_gap_expected && !in_hole) {
                 if (fg_lead_us < 26000) {
                     fg_lead_us = qMin<qint64>(26000, fg_lead_us + 1000);
                     fg_stat_lead_raises++;
                 }
                 fg_lead_clean_since_us = present_us;
             } else if (present_us - fg_lead_clean_since_us > 3000000) {
+#ifdef Q_OS_WIN
+                // A burst of misses (window in the background, alt-tab) leaves the
+                // lead at its cap; 0.25 ms per 3 s took over a minute to come back.
+                // Far above the floor, step down a quarter of the distance instead.
+                fg_lead_us = qMax<qint64>(floor_us, fg_lead_us - qMax<qint64>(250, (fg_lead_us - floor_us) / 4));
+#else
                 fg_lead_us = qMax<qint64>(floor_us, fg_lead_us - 250);
+#endif
                 fg_lead_clean_since_us = present_us;
             }
             if (fg_lead_us < floor_us)
@@ -7075,7 +7479,7 @@ void QmlMainWindow::measPresented(qint64 present_us, bool deferred)
     // (a missed 60 fps slot with FG on, a missed 30 fps frame with FG off).
     // A stall: no new image for >= 250 ms (stream stopped / recovering).
     const double stream_ms = stream_configured_frame_interval_ms > 0.0 ? stream_configured_frame_interval_ms : 33.333;
-    const double expected_ms = frame_interp ? stream_ms * 0.5 : stream_ms;
+    const double expected_ms = frame_interp ? stream_ms / (fg_mid_count + 1) : stream_ms;
     // lost: display slots that showed no new image (a 50 ms gap at 60 fps
     // = 2 lost), stalls left out so they do not swamp the count.
     int hitches = 0, stalls = 0, lost = 0;
@@ -7097,7 +7501,11 @@ void QmlMainWindow::measPresented(qint64 present_us, bool deferred)
              << " img_gap_p50_ms=" << gap_p50 << " img_gap_p99_ms=" << gap_p99
              << " img_gap_max_ms=" << gap_max << " hitches=" << hitches << " stalls=" << stalls
              << " lost=" << lost << " slot_ms=" << expected_ms
-             << " presents=" << meas_presents << " presents_skipped=" << fg_presents_skipped;
+             << " presents=" << meas_presents << " presents_skipped=" << fg_presents_skipped
+             << " renderer=" << (render_backend == RenderBackend::Vulkan ? "vulkan" : "opengl")
+             << " gpu=\"" << (render_backend == RenderBackend::Vulkan ? vk_device_props.deviceName : "") << "\"";
+        if (!renderer_fallback_log_reason.isEmpty())
+            line << " vk_fallback=\"" << renderer_fallback_log_reason.toUtf8().constData() << "\"";
         if (meas_deferred)
             line << " deferred_present=" << meas_deferred;
         if (frame_interp) {
@@ -7111,7 +7519,10 @@ void QmlMainWindow::measPresented(qint64 present_us, bool deferred)
                 fg_skip_next_window = false;
                 fg_slow_windows = 0;
             } else if (g.of.n > 0 && frame_interp->qualityLevel() < 2) {
-                const bool gpu_bound = g.total_avg > expected_ms * 0.8;
+                // GPU work runs once per stream frame (all generated frames before
+                // the first one is shown): budget 80% of half a stream frame, at 2x
+                // the same as 80% of a display slot.
+                const bool gpu_bound = g.total_avg > stream_ms * 0.4;
                 const bool dropping = !meas_gap_ms.empty() && lost * 100 > static_cast<int>(meas_gap_ms.size()) * 5;
                 fg_slow_windows = (gpu_bound && dropping) ? fg_slow_windows + 1 : 0;
                 if (fg_slow_windows >= 2 && fg_quality_pending < 0) {
@@ -7160,10 +7571,30 @@ void QmlMainWindow::fgLogStats(qint64 now_us)
         << " late=" << fg_stat_late
         << " nomid=" << fg_stat_nomid
         << " stream_lost=" << fg_stat_stream_lost
-        << " drained=" << fg_stat_drained << " lag_ms=" << fg_lag_ema_us / 1000.0
+        << " drained=" << fg_stat_drained << " catch_up=" << fg_stat_catch_up << " lag_ms=" << fg_lag_ema_us / 1000.0
         << " mid_to_real_avg_ms=" << (fg_stat_real ? fg_stat_gap_sum_ms / fg_stat_real : 0.0)
-        << " mid_to_real_max_ms=" << fg_stat_gap_max_ms;
+        << " mid_to_real_max_ms=" << fg_stat_gap_max_ms
+        << " acquire_p50_ms=" << measPercentile(fg_t_acquire_ms, 0.5) << " acquire_p99_ms=" << measPercentile(fg_t_acquire_ms, 0.99)
+        << " render_p50_ms=" << measPercentile(fg_t_render_ms, 0.5) << " render_p99_ms=" << measPercentile(fg_t_render_ms, 0.99)
+        << " submit_p99_ms=" << measPercentile(fg_t_submit_ms, 0.99)
+        << " swap_p50_ms=" << measPercentile(fg_t_swap_ms, 0.5) << " swap_p99_ms=" << measPercentile(fg_t_swap_ms, 0.99)
+        << " interp_p99_ms=" << measPercentile(fg_t_interp_ms, 0.99)
+        << " cycle_n=" << fg_t_cycle_ms.size() << " cycle_p50_ms=" << measPercentile(fg_t_cycle_ms, 0.5)
+        << " cycle_p99_ms=" << measPercentile(fg_t_cycle_ms, 0.99)
+        << " cycle_max_ms=" << (fg_t_cycle_ms.empty() ? 0.0f : *std::max_element(fg_t_cycle_ms.begin(), fg_t_cycle_ms.end()))
+        << " tick_late_n=" << fg_tick_late_us.size()
+        << " tick_late_p50_ms=" << measPercentile(fg_tick_late_us, 0.5)
+        << " tick_late_p99_ms=" << measPercentile(fg_tick_late_us, 0.99)
+        << " tick_late_max_ms=" << (fg_tick_late_us.empty() ? 0.0f : *std::max_element(fg_tick_late_us.begin(), fg_tick_late_us.end()));
+    fg_tick_late_us.clear();
+    fg_t_acquire_ms.clear();
+    fg_t_render_ms.clear();
+    fg_t_submit_ms.clear();
+    fg_t_swap_ms.clear();
+    fg_t_interp_ms.clear();
+    fg_t_cycle_ms.clear();
     fg_stat_mid = fg_stat_real = fg_stat_skipped = fg_stat_late = fg_stat_nomid = fg_stat_stream_lost = fg_stat_drained = 0;
+    fg_stat_catch_up = 0;
     fg_stat_lead_raises = 0;
     fg_stat_gap_sum_ms = fg_stat_gap_max_ms = 0.0;
 }
@@ -7318,7 +7749,8 @@ void QmlMainWindow::render()
         return false;
     };
 
-    auto finalize_render = [this]() {
+    auto finalize_render = [this, render_entry_us]() {
+        fgTimePhase(fg_t_cycle_ms, render_entry_us);
         bool pending = false;
         {
             QMutexLocker locker(&render_schedule_mutex);
@@ -7326,6 +7758,10 @@ void QmlMainWindow::render()
             pending = render_pending;
             render_pending = false;
         }
+        // A frame gen wake-up that came while this render ran: render again
+        // right away from here, not through the GUI thread.
+        if (fg_direct_render_pending.fetchAndStoreAcquire(0) != 0)
+            requestFgRender();
         if (pending) {
             const int pending_during_cycle = render_pending_during_cycle.loadAcquire();
             if (pending_during_cycle > 0) {
@@ -7596,7 +8032,7 @@ void QmlMainWindow::render()
             }
         }
         direct_render_frame = !fg_active ? direct_frame
-            : (fg_showing_mid ? *frame_interp->midFrame() : fg_shown);
+            : (fg_showing_mid ? *frame_interp->midFrame(fg_mid_index) : fg_shown);
         frame_mix = {};
         frame_mix.num_frames = direct_render_frame.num_planes > 0 ? 1 : 0;
         frame_mix.frames = direct_frames;
@@ -7776,9 +8212,12 @@ void QmlMainWindow::render()
         }
     }
     struct pl_swapchain_frame sw_frame = {};
+    const qint64 fg_acquire_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
     {
         QMutexLocker locker(&placebo_swapchain_mutex);
-        if (!pl_swapchain_start_frame(placebo_swapchain, &sw_frame)) {
+        const bool started = pl_swapchain_start_frame(placebo_swapchain, &sw_frame);
+        fgTimePhase(fg_t_acquire_ms, fg_acquire_begin_us);
+        if (!started) {
             const bool surface_renderable = surfaceRenderable();
             const qint64 now_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             int failures = 0;
@@ -7856,7 +8295,7 @@ void QmlMainWindow::render()
     if (render_entry_us_local > 0 && render_to_start_frame_us >= render_entry_us_local)
         logLatencyStats("render_to_start_frame", render_to_start_frame_us - render_entry_us_local);
     // Submit immediately and let the swapchain / render path enforce pacing.
-    auto close_started_frame = [this, timer_owned_playback, present_interval_us, start_frame_us, depth_limit, pending_frame_waiting, pending_overflow_waiting, snapshotQueueDepth, snapshotRenderScheduleState, present_submit_interval_s](bool present) -> bool {
+    auto close_started_frame = [this, fg_acquire_begin_us, timer_owned_playback, present_interval_us, start_frame_us, depth_limit, pending_frame_waiting, pending_overflow_waiting, snapshotQueueDepth, snapshotRenderScheduleState, present_submit_interval_s](bool present) -> bool {
         const qint64 submit_ready_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
         const int queue_depth_now = snapshotQueueDepth();
         if (detailedVerboseTelemetryEnabled()) {
@@ -7935,9 +8374,12 @@ void QmlMainWindow::render()
         if (!async_present_completion) {
             const qint64 submit_begin_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
             qint64 submit_us = submit_begin_us;
+            fgTimePhase(fg_t_render_ms, fg_acquire_begin_us);
             {
                 QMutexLocker locker(&placebo_swapchain_mutex);
-                if (!pl_swapchain_submit_frame(placebo_swapchain))
+                const bool submitted = pl_swapchain_submit_frame(placebo_swapchain);
+                fgTimePhase(fg_t_submit_ms, submit_begin_us);
+                if (!submitted)
                     qCWarning(chiakiGui) << "Failed to submit Placebo frame!";
                 else {
                     confirmVulkanStartup();
@@ -8004,6 +8446,7 @@ void QmlMainWindow::render()
                     QMutexLocker locker(&placebo_swapchain_mutex);
                     pl_swapchain_swap_buffers(placebo_swapchain);
                 }
+                fgTimePhase(fg_t_swap_ms, present_swap_begin_us);
                 const qint64 swap_us = static_cast<qint64>(chiaki_time_now_monotonic_us());
                 logSwapInterval(swap_us);
                 this->last_swap_return_us.storeRelease(swap_us);

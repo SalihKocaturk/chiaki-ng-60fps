@@ -95,6 +95,10 @@ elseif(WIN32)
 	list(APPEND SOURCE_FILES
 		include/windowsWakeSleep.h
 		src/windowsWakeSleep.cpp
+		include/winVsync.h
+		src/winVsync.cpp
+		include/winDisplayRate.h
+		src/winDisplayRate.cpp
 	)
 endif()
 
@@ -107,6 +111,9 @@ target_include_directories(chiaki PRIVATE include)
 add_library(placebo-libav-impl src/libav_impl.c)
 target_link_libraries(placebo-libav-impl PkgConfig::LIBPLACEBO FFMPEG::avcodec FFMPEG::avutil FFMPEG::avformat)
 target_link_libraries(chiaki PkgConfig::LIBPLACEBO placebo-libav-impl)
+if(WIN32)
+	target_link_libraries(chiaki dwmapi)
+endif()
 
 target_link_libraries(chiaki chiaki-lib)
 if(CHIAKI_ENABLE_CLI)
@@ -116,7 +123,7 @@ endif()
 
 target_link_libraries(chiaki Qt::Core Qt::Gui Qt::GuiPrivate Qt::Concurrent Qt::Svg Qt::Qml Qt::Quick Qt::Widgets Qt::Network)
 # Framelace release version: the in-app updater compares it with the latest GitHub release.
-set(FRAMELACE_VERSION "1.4.2")
+set(FRAMELACE_VERSION "1.6.0")
 target_compile_definitions(chiaki PRIVATE FRAMELACE_VERSION="${FRAMELACE_VERSION}")
 if (${Qt6DBus_FOUND} AND NOT WIN32)
 	target_link_libraries(chiaki Qt::DBus)
